@@ -1,0 +1,171 @@
+{
+  "google": {
+    "display_name": "Google",
+    "official_domains": [
+      "google.com",
+      "accounts.google.com",
+      "mail.google.com",
+      "google.co.in",
+      "gmail.com",
+      "youtube.com"
+    ],
+    "keywords": [
+      "google",
+      "gmail",
+      "google account",
+      "google workspace",
+      "google drive",
+      "google pay",
+      "gpay"
+    ],
+    "category": "Technology & Email"
+  },
+  "microsoft": {
+    "display_name": "Microsoft",
+    "official_domains": [
+      "microsoft.com",
+      "login.microsoftonline.com",
+      "live.com",
+      "outlook.com",
+      "office.com",
+      "office365.com"
+    ],
+    "keywords": [
+      "microsoft",
+      "outlook",
+      "office 365",
+      "office365",
+      "onedrive",
+      "microsoft account",
+      "microsoft teams"
+    ],
+    "category": "Technology & Productivity"
+  },
+  "amazon": {
+    "display_name": "Amazon",
+    "official_domains": [
+      "amazon.com",
+      "amazon.in",
+      "amazon.co.uk",
+      "aws.amazon.com",
+      "primevideo.com"
+    ],
+    "keywords": [
+      "amazon",
+      "amazon prime",
+      "amazon pay",
+      "amazon order",
+      "aws"
+    ],
+    "category": "E-Commerce & Cloud"
+  },
+  "paypal": {
+    "display_name": "PayPal",
+    "official_domains": [
+      "paypal.com",
+      "paypal.me"
+    ],
+    "keywords": [
+      "paypal",
+      "pay pal",
+      "paypal account",
+      "paypal security"
+    ],
+    "category": "Digital Payments"
+  },
+  "apple": {
+    "display_name": "Apple",
+    "official_domains": [
+      "apple.com",
+      "icloud.com",
+      "appleid.apple.com",
+      "itunes.com"
+    ],
+    "keywords": [
+      "apple",
+      "icloud",
+      "apple id",
+      "appleid",
+      "app store",
+      "itunes"
+    ],
+    "category": "Technology"
+  },
+  "sbi": {
+    "display_name": "State Bank of India (SBI)",
+    "official_domains": [
+      "onlinesbi.sbi",
+      "sbi.co.in",
+      "sbi.bank.in",
+      "yonosbi.com"
+    ],
+    "keywords": [
+      "sbi",
+      "state bank of india",
+      "onlinesbi",
+      "yono sbi",
+      "yonosbi",
+      "sbi yono",
+      "sbi netbanking"
+    ],
+    "category": "Banking (India)"
+  },
+  "hdfc": {
+    "display_name": "HDFC Bank",
+    "official_domains": [
+      "hdfcbank.com",
+      "netbanking.hdfcbank.com",
+      "hdfc.com"
+    ],
+    "keywords": [
+      "hdfc",
+      "hdfc bank",
+      "hdfcbank",
+      "hdfc netbanking",
+      "payzapp"
+    ],
+    "category": "Banking (India)"
+  },
+  "icici": {
+    "display_name": "ICICI Bank",
+    "official_domains": [
+      "icicibank.com",
+      "icicidirect.com",
+      "imobilepay.icicibank.com"
+    ],
+    "keywords": [
+      "icici",
+      "icici bank",
+      "icicibank",
+      "imobile",
+      "icici netbanking"
+    ],
+    "category": "Banking (India)"
+  },
+  "netflix": {
+    "display_name": "Netflix",
+    "official_domains": [
+      "netflix.com"
+    ],
+    "keywords": [
+      "netflix",
+      "netflix account",
+      "netflix billing"
+    ],
+    "category": "Streaming Media"
+  },
+  "whatsapp": {
+    "display_name": "WhatsApp",
+    "official_domains": [
+      "whatsapp.com",
+      "web.whatsapp.com",
+      "wa.me"
+    ],
+    "keywords": [
+      "whatsapp",
+      "whatsapp web",
+      "whatsapp verification"
+    ],
+    "category": "Messaging"
+  }
+}
