@@ -1,5 +1,5 @@
-flask
-opencv-python
-pillow
-pytesseract
-beautifulsoup4
+Flask>=3.0.0
+opencv-python>=4.9.0
+Pillow>=10.0.0
+pytesseract>=0.3.10
+pytest>=8.0.0
