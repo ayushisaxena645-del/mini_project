@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: #e9ebe9;
+  --foreground: #131a15;
+  --card: #fdfdfc;
+  --card-foreground: #131a15;
+  --muted: #f5f6f5;
+  --muted-foreground: #646d67;
+  --border: #e3e7e4;
+  --ring: #1d7347;
+}
+
+.dark {
+  --background: #0a0e0b;
+  --foreground: #e7eee9;
+  --card: #172019;
+  --card-foreground: #e7eee9;
+  --muted: #111712;
+  --muted-foreground: #9ba69f;
+  --border: #243029;
+  --ring: #34d399;
+}
+
+body {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+}

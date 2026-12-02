@@ -5,7 +5,8 @@ Integrated and upgraded from Priyal's OpenCV + Tesseract OCR module.
 Capabilities:
 - Secure upload validation (extension, size limit, Pillow image verification)
 - OpenCV preprocessing (rescaling, grayscale conversion, thresholding)
-- Tesseract OCR text extraction (with graceful handling if Tesseract is missing)
+- Tesseract OCR text extraction (primary) with automatic RapidOCR
+  (rapidocr-onnxruntime) fallback when the system Tesseract binary is absent
 - URL extraction & URL phishing analysis from OCR text
 - Message phishing analysis & brand keyword detection on extracted text
 - Combined deduplicated risk assessment
@@ -30,11 +31,18 @@ from modules.message_analysis import analyze_message, extract_urls_from_text
 from modules.risk_scoring import assess_risk
 from modules.url_analysis import analyze_url
 
+try:
+    from rapidocr_onnxruntime import RapidOCR as _RapidOCRClass
+except ImportError:
+    _RapidOCRClass = None
+
+_RAPID_OCR_INSTANCE = None
+
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "bmp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 IMAGE_LIMITATION_NOTE = (
-    "OCR Limitation: This module uses OpenCV preprocessing and Tesseract OCR to inspect visible text "
+    "OCR Limitation: This module uses OpenCV preprocessing and OCR to inspect visible text "
     "and URLs inside screenshots. Visual logo detection and brand-graphic comparison are NOT implemented, "
     "so OCR alone cannot detect fake brand logos or prove a website is fraudulent."
 )
@@ -71,6 +79,35 @@ def configure_tesseract() -> Tuple[bool, Optional[str]]:
     return False, None
 
 
+def _get_rapid_ocr():
+    """Lazily initialize and reuse RapidOCR engine if installed."""
+    global _RAPID_OCR_INSTANCE
+    if _RapidOCRClass is None:
+        return None
+    if _RAPID_OCR_INSTANCE is None:
+        _RAPID_OCR_INSTANCE = _RapidOCRClass()
+    return _RAPID_OCR_INSTANCE
+
+
+def get_ocr_capabilities() -> dict:
+    """Report real OCR availability (Tesseract primary, RapidOCR fallback)."""
+    tess_ok, tess_path = configure_tesseract()
+    rapid_ok = _RapidOCRClass is not None
+    if tess_ok:
+        engine = "Tesseract OCR"
+    elif rapid_ok:
+        engine = "RapidOCR (OpenCV + ONNX)"
+    else:
+        engine = "Unavailable"
+    return {
+        "ocr_available": tess_ok or rapid_ok,
+        "tesseract_installed": tess_ok,
+        "tesseract_path": tess_path,
+        "rapidocr_installed": rapid_ok,
+        "ocr_engine": engine,
+    }
+
+
 def is_allowed_extension(filename: str) -> bool:
     if not filename or "." not in filename:
         return False
@@ -94,7 +131,6 @@ def validate_uploaded_image(file_storage, max_bytes: int = MAX_IMAGE_BYTES) -> T
         allowed = ", ".join(sorted(ALLOWED_EXTENSIONS)).upper()
         return False, "", f"Unsupported file type. Allowed image formats: {allowed}."
 
-    # Check actual stream size safely
     stream = file_storage.stream
     stream.seek(0, os.SEEK_END)
     size_bytes = stream.tell()
@@ -106,7 +142,6 @@ def validate_uploaded_image(file_storage, max_bytes: int = MAX_IMAGE_BYTES) -> T
         mb = round(max_bytes / (1024 * 1024), 1)
         return False, safe_name, f"Image exceeds maximum upload size of {mb} MB."
 
-    # Verify image bytes using Pillow so renamed non-image files are rejected
     try:
         img = Image.open(stream)
         img.verify()
@@ -132,7 +167,7 @@ def _load_image_cv2(image_path: str):
         return None
 
 
-def preprocess_for_ocr(image) -> Tuple[np.ndarray, np.ndarray]:
+def preprocess_for_ocr(image) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Preprocess screenshot for OCR:
     1. Upscale smaller images for crisper character recognition.
@@ -147,14 +182,39 @@ def preprocess_for_ocr(image) -> Tuple[np.ndarray, np.ndarray]:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     denoised = cv2.medianBlur(gray, 3)
     _, thresh = cv2.threshold(denoised, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    return gray, thresh
+    return image, gray, thresh
+
+
+def _run_rapidocr(image_bgr: np.ndarray, gray: np.ndarray) -> str:
+    """Extract text lines using RapidOCR fallback."""
+    engine = _get_rapid_ocr()
+    if engine is None:
+        raise RuntimeError("RapidOCR engine is not installed.")
+
+    lines = []
+    result, _ = engine(image_bgr)
+    if result:
+        lines = [str(item[1]).strip() for item in result if len(item) >= 2 and str(item[1]).strip()]
+
+    if not lines:
+        padded = cv2.copyMakeBorder(image_bgr, 36, 36, 36, 36, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        result_p, _ = engine(padded)
+        if result_p:
+            lines = [str(item[1]).strip() for item in result_p if len(item) >= 2 and str(item[1]).strip()]
+
+    if not lines:
+        gray_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+        result_g, _ = engine(gray_bgr)
+        if result_g:
+            lines = [str(item[1]).strip() for item in result_g if len(item) >= 2 and str(item[1]).strip()]
+
+    return "\n".join(lines).strip()
 
 
 def analyze_image(image_path: str) -> dict:
     """
     Core OCR extraction function (preserves Priyal's module interface).
-    Reads an image file, converts to grayscale + preprocessed variant, and
-    runs Tesseract OCR with graceful error handling if Tesseract is missing.
+    Uses Tesseract OCR when installed, or RapidOCR fallback when Tesseract binary is missing.
     """
     if not image_path or not os.path.exists(image_path):
         return {
@@ -165,16 +225,15 @@ def analyze_image(image_path: str) -> dict:
             "extracted_text": "",
         }
 
-    available, _ = configure_tesseract()
-    if not available:
+    caps = get_ocr_capabilities()
+    if not caps["ocr_available"]:
         return {
             "success": False,
             "ocr_available": False,
             "error_code": "TESSERACT_MISSING",
             "message": (
-                "Tesseract OCR executable was not found on this system. "
-                "Please install Tesseract OCR (Windows default: C:\\Program Files\\Tesseract-OCR\\tesseract.exe) "
-                "or set the TESSERACT_CMD environment variable."
+                "No OCR engine is available on this system. Install Tesseract OCR "
+                "(C:\\Program Files\\Tesseract-OCR\\tesseract.exe) or rapidocr-onnxruntime."
             ),
             "extracted_text": "",
         }
@@ -189,24 +248,54 @@ def analyze_image(image_path: str) -> dict:
             "extracted_text": "",
         }
 
+    scaled_bgr, gray, thresh = preprocess_for_ocr(image)
+
+    if caps["tesseract_installed"]:
+        try:
+            text_gray = pytesseract.image_to_string(gray).strip()
+            text_thresh = pytesseract.image_to_string(thresh).strip()
+            score_gray = sum(ch.isalnum() for ch in text_gray)
+            score_thresh = sum(ch.isalnum() for ch in text_thresh)
+            extracted_text = text_gray if score_gray >= score_thresh else text_thresh
+            return {
+                "success": True,
+                "ocr_available": True,
+                "ocr_engine": "Tesseract OCR",
+                "message": "Image analysis completed.",
+                "extracted_text": extracted_text,
+                "preprocessing_applied": ["resize_if_small", "grayscale", "median_blur", "otsu_threshold"],
+            }
+        except pytesseract.TesseractNotFoundError:
+            if not caps["rapidocr_installed"]:
+                return {
+                    "success": False,
+                    "ocr_available": False,
+                    "error_code": "TESSERACT_MISSING",
+                    "message": (
+                        "Tesseract OCR executable was not found. Install Tesseract OCR or rapidocr-onnxruntime."
+                    ),
+                    "extracted_text": "",
+                }
+        except Exception as exc:
+            if not caps["rapidocr_installed"]:
+                return {
+                    "success": False,
+                    "ocr_available": True,
+                    "error_code": "OCR_FAILED",
+                    "message": f"OCR processing failed: {str(exc)}",
+                    "extracted_text": "",
+                }
+
+    # RapidOCR user-space fallback
     try:
-        gray, thresh = preprocess_for_ocr(image)
-        text_gray = pytesseract.image_to_string(gray).strip()
-        text_thresh = pytesseract.image_to_string(thresh).strip()
-        # Pick whichever preprocessing pass yielded cleaner/more alphanumeric content
-        score_gray = sum(ch.isalnum() for ch in text_gray)
-        score_thresh = sum(ch.isalnum() for ch in text_thresh)
-        extracted_text = text_gray if score_gray >= score_thresh else text_thresh
-    except pytesseract.TesseractNotFoundError:
+        extracted_text = _run_rapidocr(scaled_bgr, gray)
         return {
-            "success": False,
-            "ocr_available": False,
-            "error_code": "TESSERACT_MISSING",
-            "message": (
-                "Tesseract OCR executable was not found. Install Tesseract OCR and ensure it is on PATH "
-                "or located at C:\\Program Files\\Tesseract-OCR\\tesseract.exe."
-            ),
-            "extracted_text": "",
+            "success": True,
+            "ocr_available": True,
+            "ocr_engine": "RapidOCR (OpenCV + ONNX)",
+            "message": "Image analysis completed.",
+            "extracted_text": extracted_text,
+            "preprocessing_applied": ["resize_if_small", "grayscale", "rapidocr_onnx"],
         }
     except Exception as exc:
         return {
@@ -217,19 +306,11 @@ def analyze_image(image_path: str) -> dict:
             "extracted_text": "",
         }
 
-    return {
-        "success": True,
-        "ocr_available": True,
-        "message": "Image analysis completed.",
-        "extracted_text": extracted_text,
-        "preprocessing_applied": ["resize_if_small", "grayscale", "median_blur", "otsu_threshold"],
-    }
-
 
 def analyze_screenshot(image_path: str, original_filename: str = "screenshot") -> dict:
     """
     Full multimodal screenshot pipeline:
-    1. OpenCV preprocessing + Tesseract OCR text extraction
+    1. OpenCV preprocessing + OCR text extraction
     2. URL extraction from OCR text & static URL analysis
     3. Phishing message pattern analysis on OCR text
     4. Brand keyword identification via brands.json
@@ -247,6 +328,7 @@ def analyze_screenshot(image_path: str, original_filename: str = "screenshot") -
             "limitations": IMAGE_LIMITATION_NOTE,
         }
 
+    ocr_engine = ocr_result.get("ocr_engine", "OCR")
     extracted_text = ocr_result.get("extracted_text", "").strip()
 
     if not extracted_text:
@@ -255,6 +337,7 @@ def analyze_screenshot(image_path: str, original_filename: str = "screenshot") -
             "valid": True,
             "scan_type": "image",
             "ocr_available": True,
+            "ocr_engine": ocr_engine,
             "message": "Image scanned, but no readable text was detected by OCR.",
             "filename": original_filename,
             "extracted_text": "",
@@ -273,7 +356,6 @@ def analyze_screenshot(image_path: str, original_filename: str = "screenshot") -
             "disclaimer": IMAGE_LIMITATION_NOTE,
         }
 
-    # Run message + URL analysis on the OCR-extracted text
     msg_result = analyze_message(extracted_text)
     extracted_urls = msg_result.get("extracted_urls", []) if msg_result.get("valid") else extract_urls_from_text(extracted_text)
     url_results = msg_result.get("url_results", []) if msg_result.get("valid") else []
@@ -288,7 +370,6 @@ def analyze_screenshot(image_path: str, original_filename: str = "screenshot") -
                 copied["source"] = "ocr_text"
             indicators.append(copied)
 
-    # Also detect brand mentions directly with context
     has_ctx = len(indicators) > 0
     brand_info = detect_brands_in_text(
         extracted_text,
@@ -300,13 +381,14 @@ def analyze_screenshot(image_path: str, original_filename: str = "screenshot") -
     risk = assess_risk(
         indicators,
         scan_type="image",
-        extra_context="Assessment is based on OCR-extracted text and embedded URLs only.",
+        extra_context=f"Assessment is based on text and embedded URLs extracted via {ocr_engine}.",
     )
 
     return {
         "valid": True,
         "scan_type": "image",
         "ocr_available": True,
+        "ocr_engine": ocr_engine,
         "message": "Image OCR and phishing analysis completed successfully.",
         "filename": original_filename,
         "extracted_text": extracted_text,
