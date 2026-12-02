@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PhishGuard — Multimodal Phishing &amp; Brand Spoofing Detection</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <script>
     (function () {
       try {
@@ -17,30 +20,30 @@
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="pg-shell bg-dot-pattern">
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-  <div class="app-shell">
-    <!-- ==================== SIDEBAR ==================== -->
-    <aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
+  <div class="pg-shell-frame">
+    <!-- ==================== FLOATING SIDEBAR ==================== -->
+    <aside class="sidebar glass-surface" id="sidebar" aria-label="Primary Navigation">
       <div class="brand-header">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.5 8 10.8 4.6-1.3 8-5.7 8-10.8V5.5L12 2z"/>
             <path d="M9 12l2 2 4-4"/>
           </svg>
         </div>
         <div class="brand-text">
           <div class="brand-title">PhishGuard</div>
-          <div class="brand-subtitle">Multimodal Phishing &amp; Brand Spoofing Detection</div>
+          <div class="brand-subtitle">AI Threat &amp; Brand Shield</div>
         </div>
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-group-label">Investigation</div>
+        <div class="nav-group-label">Command Center</div>
 
         <button type="button" class="nav-item active" data-nav="overview">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span class="nav-label">Overview</span>
         </button>
 
@@ -51,12 +54,17 @@
 
         <button type="button" class="nav-item" data-nav="url" data-mode="url">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-          <span class="nav-label">URL Analysis</span>
+          <span class="nav-label">URL Scanner</span>
+        </button>
+
+        <button type="button" class="nav-item" data-nav="batch" data-mode="batch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          <span class="nav-label">Batch URL Scan</span>
         </button>
 
         <button type="button" class="nav-item" data-nav="message" data-mode="message">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span class="nav-label">Message Analysis</span>
+          <span class="nav-label">Message &amp; NLP</span>
         </button>
 
         <button type="button" class="nav-item" data-nav="image" data-mode="image">
@@ -64,7 +72,7 @@
           <span class="nav-label">Image / OCR</span>
         </button>
 
-        <div class="nav-group-label">Records &amp; Info</div>
+        <div class="nav-group-label">Intelligence &amp; Logs</div>
 
         <button type="button" class="nav-item" data-nav="history">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -72,35 +80,26 @@
         </button>
 
         <button type="button" class="nav-item" data-nav="about">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-          <span class="nav-label">About Project</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          <span class="nav-label">Models &amp; About</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="team-meta">
           <span class="team-badge">Team 21</span>
-          <span id="sidebarDbState">SQLite Local</span>
-        </div>
-
-        <div class="theme-switch-row">
-          <span class="theme-label">Theme</span>
-          <button type="button" class="theme-toggle-btn" id="sidebarThemeToggle" aria-label="Toggle dark and light theme">
-            <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-            <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-            <span id="themeToggleText">Dark</span>
-          </button>
+          <span class="mono" id="sidebarDbState">SQLite WAL</span>
         </div>
 
         <div class="sidebar-bottom-actions">
           <button type="button" class="sidebar-action-btn" id="openSettingsBtn">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            <span class="collapse-text">Settings</span>
+            <span class="collapse-text">Appearance</span>
           </button>
 
           <button type="button" class="sidebar-action-btn" id="collapseSidebarBtn" aria-label="Collapse sidebar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-            <span class="collapse-text">Collapse Sidebar</span>
+            <span class="collapse-text">Collapse</span>
           </button>
         </div>
       </div>
@@ -108,83 +107,147 @@
 
     <!-- ==================== WORKSPACE ==================== -->
     <div class="workspace">
-      <header class="topbar">
+      <!-- Floating Pill Topbar (REPOMIND Signature) -->
+      <header class="pg-topbar">
         <div class="topbar-left">
           <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open navigation menu">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
-          <div>
-            <div class="topbar-kicker">PhishGuard · Team 21</div>
-            <div class="topbar-title" id="topbarTitle">Overview</div>
+          <div class="topbar-title-group">
+            <span class="pg-topbar-pill" id="topbarEnginePill">
+              <span class="pulse-dot"></span>
+              <span id="topbarMlLabel">ML + Heuristics Active</span>
+            </span>
+            <h1 class="topbar-title" id="topbarTitle">Overview</h1>
           </div>
         </div>
+
         <div class="topbar-actions">
-          <button type="button" class="btn btn-secondary btn-sm" id="topbarSettingsBtn">Settings</button>
-          <button type="button" class="btn btn-primary btn-sm" id="topbarInvestigateBtn">New Investigation</button>
+          <button type="button" class="pg-topbar-chip" id="sidebarThemeToggle" aria-label="Toggle dark and light theme">
+            <svg id="themeIconSun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" hidden><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg id="themeIconMoon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span id="themeToggleText">Dark</span>
+          </button>
+          <button type="button" class="pg-topbar-chip" id="topbarSettingsBtn">Settings</button>
+          <button type="button" class="pg-topbar-cta" id="topbarInvestigateBtn">+ New Investigation</button>
         </div>
       </header>
 
-      <main class="content">
+      <main class="content graph-scrollbar">
         <!-- ==================== 1. OVERVIEW ==================== -->
         <section id="view-overview" class="view-section">
-          <div class="overview-bar">
+          <div class="hero-banner glass-surface">
             <div>
-              <h2>Security Investigation Overview</h2>
-              <p>Analyze URLs, messages, and screenshots locally using heuristic inspection and Tesseract OCR.</p>
+              <div class="hero-kicker">PHISHGUARD · TEAM 21 SECURITY CONSOLE</div>
+              <h2>Multimodal Phishing &amp; Brand Spoofing Intelligence</h2>
+              <p>Real-time static URL inspection, Random Forest + TF-IDF ML scoring, social-engineering NLP, and OpenCV OCR analysis — zero external link execution.</p>
             </div>
-            <button type="button" class="btn btn-primary" id="overviewNewBtn">New Investigation</button>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary" id="overviewNewBtn">Launch Scanner</button>
+              <button type="button" class="btn btn-secondary" id="overviewHistoryBtn">View History</button>
+            </div>
+          </div>
+
+          <!-- 3D Perspective Module & Threat Showcase Carousel (Video-inspired) -->
+          <div class="showcase-stage glass-surface" aria-label="Interactive Detection Modules Carousel">
+            <div class="showcase-watermark" id="showcaseWatermark">CORE</div>
+            <div class="showcase-reticle" aria-hidden="true"></div>
+            <div class="showcase-header">
+              <span class="mono-tag">INTERACTIVE DETECTION PIPELINE</span>
+              <div class="showcase-nav">
+                <button type="button" class="btn btn-secondary btn-sm" id="showcasePrevBtn" aria-label="Previous module">←</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="showcaseNextBtn" aria-label="Next module">→</button>
+              </div>
+            </div>
+            <div class="showcase-track" id="showcaseTrack">
+              <article class="showcase-card active" data-index="0" data-watermark="URL" data-action-mode="url">
+                <div class="sc-meta">01 · STATIC + ML</div>
+                <h3>URL &amp; Brand Spoofing</h3>
+                <p>40-feature Random Forest (95% unseen acc.) + Levenshtein typosquatting &amp; subdomain spoof checks.</p>
+                <div class="sc-footer"><span class="ml-badge">RF 200 Trees</span><span class="sc-cta">Open Scanner →</span></div>
+              </article>
+              <article class="showcase-card" data-index="1" data-watermark="NLP" data-action-mode="message">
+                <div class="sc-meta">02 · TF-IDF + RULES</div>
+                <h3>Message &amp; Social NLP</h3>
+                <p>TF-IDF + LogisticRegression paired with 9 social-engineering rule groups &amp; defensive OTP filtering.</p>
+                <div class="sc-footer"><span class="ml-badge">NLP Classifier</span><span class="sc-cta">Open Scanner →</span></div>
+              </article>
+              <article class="showcase-card" data-index="2" data-watermark="BATCH" data-action-mode="batch">
+                <div class="sc-meta">03 · BULK TRIAGE</div>
+                <h3>Batch URL Screening</h3>
+                <p>Screen up to 25 suspicious links simultaneously with unified risk &amp; ML probability breakdown.</p>
+                <div class="sc-footer"><span class="ml-badge">Up to 25 URLs</span><span class="sc-cta">Open Batch →</span></div>
+              </article>
+              <article class="showcase-card" data-index="3" data-watermark="OCR" data-action-mode="image">
+                <div class="sc-meta">04 · OPENCV + OCR</div>
+                <h3>Screenshot Inspector</h3>
+                <p>OpenCV grayscale/Otsu preprocessing + OCR text &amp; URL extraction with zero temp-file retention.</p>
+                <div class="sc-footer"><span class="ml-badge">OpenCV Pipeline</span><span class="sc-cta">Open OCR →</span></div>
+              </article>
+              <article class="showcase-card" data-index="4" data-watermark="SQL" data-action-nav="history">
+                <div class="sc-meta">05 · AUDIT LOG</div>
+                <h3>SQLite WAL History</h3>
+                <p>Searchable local audit trail with masked sensitive previews, ML scores, and scan latency tracking.</p>
+                <div class="sc-footer"><span class="ml-badge">Local DB</span><span class="sc-cta">View Logs →</span></div>
+              </article>
+            </div>
+            <div class="showcase-ruler" aria-hidden="true"></div>
           </div>
 
           <div class="metrics-strip" aria-label="Database Scan Statistics">
-            <div class="metric-cell">
+            <div class="metric-cell glass-surface">
               <div class="metric-label">Total Scans</div>
               <div class="metric-val" id="statTotal">0</div>
+              <div class="metric-sub" id="statAvgScore">Avg Risk: —</div>
             </div>
-            <div class="metric-cell">
+            <div class="metric-cell glass-surface">
               <div class="metric-label">High Risk</div>
               <div class="metric-val high" id="statHigh">0</div>
+              <div class="metric-sub">Score ≥ 70</div>
             </div>
-            <div class="metric-cell">
+            <div class="metric-cell glass-surface">
               <div class="metric-label">Medium Risk</div>
               <div class="metric-val med" id="statMedium">0</div>
+              <div class="metric-sub">Score 30–69</div>
             </div>
-            <div class="metric-cell">
+            <div class="metric-cell glass-surface">
               <div class="metric-label">Low Risk</div>
               <div class="metric-val low" id="statLow">0</div>
+              <div class="metric-sub">Score 0–29</div>
             </div>
           </div>
 
           <div class="overview-split">
-            <div class="panel">
+            <div class="glass-surface panel-pad">
               <div class="panel-head">
                 <div>
-                  <div class="panel-title">Recent Activity</div>
-                  <div class="panel-sub">Latest checks recorded in local SQLite storage.</div>
+                  <div class="panel-title">Recent Threat Activity</div>
+                  <div class="panel-sub">Latest checks recorded in local SQLite WAL storage.</div>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" id="overviewHistoryBtn">All History</button>
+                <span class="mono-tag" id="lastScanTag">Last: —</span>
               </div>
               <div class="table-wrap">
                 <table>
                   <thead>
                     <tr>
-                      <th>Date / Time</th>
+                      <th>Time</th>
                       <th>Type</th>
-                      <th>Risk</th>
-                      <th>Score</th>
-                      <th>Preview</th>
+                      <th>Verdict</th>
+                      <th>Score / ML</th>
+                      <th>Target Preview</th>
                       <th>Action</th>
                     </tr>
                   </thead>
                   <tbody id="recentTableBody"></tbody>
                 </table>
-                <p class="empty-state" id="recentEmpty" hidden>No scans recorded in the database yet.</p>
+                <p class="empty-state" id="recentEmpty" hidden>No scans recorded in the database yet. Run a URL, Message, or Image scan to begin.</p>
               </div>
             </div>
 
-            <div>
-              <div class="panel">
-                <div class="panel-title">Threat Activity Distribution</div>
-                <div class="panel-sub" id="distSubtext">Computed from recorded SQLite scans.</div>
+            <div class="side-stack">
+              <div class="glass-surface panel-pad">
+                <div class="panel-title">Threat Distribution</div>
+                <div class="panel-sub" id="distSubtext">Computed live from SQLite records.</div>
                 <div class="dist-bar" aria-label="Risk distribution bar">
                   <div class="dist-seg-high" id="distHigh" style="width: 0%"></div>
                   <div class="dist-seg-med" id="distMed" style="width: 0%"></div>
@@ -192,25 +255,25 @@
                 </div>
                 <div class="dist-legend">
                   <span class="legend-item"><span class="dot dot-high"></span>High: <strong id="legHigh">0</strong></span>
-                  <span class="legend-item"><span class="dot dot-med"></span>Medium: <strong id="legMed">0</strong></span>
+                  <span class="legend-item"><span class="dot dot-med"></span>Med: <strong id="legMed">0</strong></span>
                   <span class="legend-item"><span class="dot dot-low"></span>Low: <strong id="legLow">0</strong></span>
                 </div>
               </div>
 
-              <div class="panel">
-                <div class="panel-title">System Status</div>
+              <div class="glass-surface panel-pad">
+                <div class="panel-title">Engine &amp; ML Health</div>
                 <div class="panel-sub">Verified runtime capabilities on this host.</div>
                 <ul class="status-list">
                   <li class="status-row">
-                    <span class="status-name"><span class="dot dot-low"></span>URL Analysis Module</span>
-                    <span class="status-val">Available</span>
+                    <span class="status-name"><span class="dot" id="mlUrlDot"></span>URL Random Forest (40 features)</span>
+                    <span class="status-val" id="mlUrlStatus">Checking...</span>
                   </li>
                   <li class="status-row">
-                    <span class="status-name"><span class="dot dot-low"></span>Message Analysis Module</span>
-                    <span class="status-val">Available</span>
+                    <span class="status-name"><span class="dot" id="mlMsgDot"></span>Message TF-IDF + LogReg</span>
+                    <span class="status-val" id="mlMsgStatus">Checking...</span>
                   </li>
                   <li class="status-row">
-                    <span class="status-name"><span class="dot" id="ocrDot"></span>Tesseract OCR Engine</span>
+                    <span class="status-name"><span class="dot" id="ocrDot"></span>OCR Extraction Engine</span>
                     <span class="status-val" id="ocrStatusText">Checking...</span>
                   </li>
                   <li class="status-row">
@@ -223,20 +286,21 @@
           </div>
         </section>
 
-        <!-- ==================== 2. NEW INVESTIGATION WORKSPACE ==================== -->
+        <!-- ==================== 2. INVESTIGATION WORKSPACE ==================== -->
         <section id="view-investigation" class="view-section" hidden>
-          <div class="mode-bar" role="tablist" aria-label="Investigation Analysis Mode">
-            <button type="button" class="mode-tab active" data-mode="url">URL Analysis</button>
-            <button type="button" class="mode-tab" data-mode="message">Message Analysis</button>
-            <button type="button" class="mode-tab" data-mode="image">Image / OCR Analysis</button>
+          <div class="mode-bar glass-surface" role="tablist" aria-label="Investigation Analysis Mode">
+            <button type="button" class="mode-tab active" data-mode="url">URL Scanner</button>
+            <button type="button" class="mode-tab" data-mode="batch">Batch URLs</button>
+            <button type="button" class="mode-tab" data-mode="message">Message &amp; NLP</button>
+            <button type="button" class="mode-tab" data-mode="image">Image / OCR</button>
           </div>
 
           <!-- URL ANALYSIS -->
-          <div class="panel" id="mode-url">
+          <div class="glass-surface panel-pad" id="mode-url">
             <div class="panel-head">
               <div>
-                <div class="panel-title">URL Structure &amp; Brand Spoofing Inspection</div>
-                <div class="panel-sub">Inspects syntax, protocol, hostnames, IP URLs, subdomains, '@' tricks, shorteners, and brand patterns statically without opening links.</div>
+                <div class="panel-title">URL Structure, ML &amp; Brand Spoofing Inspection</div>
+                <div class="panel-sub">Evaluates 40 ML lexical features + static heuristics + 20+ brand spoofing rules without visiting the link.</div>
               </div>
             </div>
             <form id="urlForm" novalidate>
@@ -247,20 +311,56 @@
                 <button type="button" id="urlClearBtn" class="btn btn-secondary">Clear</button>
               </div>
               <div class="samples-strip">
-                <span>Test inputs:</span>
+                <span>Quick samples:</span>
                 <button type="button" class="sample-btn url-sample" data-url="https://www.google.com">Official HTTPS</button>
                 <button type="button" class="sample-btn url-sample" data-url="http://192.168.1.1/paypal/login">IP Hostname + Brand</button>
                 <button type="button" class="sample-btn url-sample" data-url="http://paypal.com.account-verification-service.net/login">Subdomain Brand Spoof</button>
+                <button type="button" class="sample-btn url-sample" data-url="https://paypa1-secure.xyz/login">Typosquatting</button>
               </div>
             </form>
           </div>
 
-          <!-- MESSAGE ANALYSIS -->
-          <div class="panel" id="mode-message" hidden>
+          <!-- BATCH URL ANALYSIS -->
+          <div class="glass-surface panel-pad" id="mode-batch" hidden>
             <div class="panel-head">
               <div>
-                <div class="panel-title">Message &amp; Social-Engineering Inspection</div>
-                <div class="panel-sub">Analyze SMS, WhatsApp messages, emails, or suspicious text. Extracts embedded URLs and evaluates them through the URL module.</div>
+                <div class="panel-title">Batch URL Screening (Up to 25 URLs)</div>
+                <div class="panel-sub">Paste multiple URLs (one per line) to run static heuristics + ML scoring across all of them at once.</div>
+              </div>
+            </div>
+            <form id="batchForm" novalidate>
+              <label class="field-label" for="batchInput">URL List (one per line)</label>
+              <textarea id="batchInput" class="textarea-control mono" rows="5" placeholder="https://www.google.com&#10;http://sbi-kyc-update.xyz/login&#10;http://192.168.1.1/paypal/verify"></textarea>
+              <div class="actions-row">
+                <button type="submit" id="batchSubmitBtn" class="btn btn-primary">Scan Batch</button>
+                <button type="button" id="batchClearBtn" class="btn btn-secondary">Clear</button>
+              </div>
+            </form>
+            <div id="batchResultsWrap" class="batch-results-wrap" hidden>
+              <div class="section-label" style="margin-top: 16px;">Batch Scan Results (<span id="batchCount">0</span>)</div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>URL</th>
+                      <th>Verdict</th>
+                      <th>Risk Score</th>
+                      <th>ML Score</th>
+                      <th>Indicators</th>
+                    </tr>
+                  </thead>
+                  <tbody id="batchTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- MESSAGE ANALYSIS -->
+          <div class="glass-surface panel-pad" id="mode-message" hidden>
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Message, Social-Engineering &amp; NLP Inspection</div>
+                <div class="panel-sub">Analyzes SMS, WhatsApp, or email text using 9 rule categories, TF-IDF + LogisticRegression ML, and embedded URL extraction.</div>
               </div>
             </div>
             <form id="messageForm" novalidate>
@@ -271,23 +371,24 @@
                 <button type="button" id="messageClearBtn" class="btn btn-secondary">Clear</button>
               </div>
               <div class="samples-strip">
-                <span>Test inputs:</span>
+                <span>Quick samples:</span>
                 <button type="button" class="sample-btn msg-sample" data-msg="URGENT: Your SBI YONO account has been suspended due to incomplete KYC. Update within 24 hours at http://sbi-kyc-update.xyz/login and confirm OTP.">Bank KYC + OTP Lure</button>
                 <button type="button" class="sample-btn msg-sample" data-msg="Your Amazon order #402-1928374 has shipped and will arrive tomorrow. Track at https://www.amazon.in">Normal Delivery Notice</button>
+                <button type="button" class="sample-btn msg-sample" data-msg="SBI Alert: Rs. 500 spent at store. SBI never asks for your OTP, PIN or CVV. Do not share your OTP with anyone.">Defensive Bank Warning</button>
               </div>
             </form>
           </div>
 
           <!-- IMAGE / OCR ANALYSIS -->
-          <div class="panel" id="mode-image" hidden>
+          <div class="glass-surface panel-pad" id="mode-image" hidden>
             <div class="panel-head">
               <div>
                 <div class="panel-title">Screenshot &amp; Image OCR Inspection</div>
-                <div class="panel-sub">Extracts visible text with OpenCV preprocessing and Tesseract OCR, then checks extracted text and links (PNG, JPG, JPEG, WEBP, BMP · max 5 MB).</div>
+                <div class="panel-sub" id="ocrPanelSubtitle">Extracts visible text with OpenCV preprocessing and OCR, then checks extracted text and links (PNG, JPG, JPEG, WEBP, BMP · max 5 MB).</div>
               </div>
             </div>
             <div class="warning-banner" id="ocrMissingNotice" hidden>
-              <strong>Tesseract OCR Not Installed:</strong> Tesseract binary was not detected on this machine. Install Tesseract OCR at <code>C:\Program Files\Tesseract-OCR\tesseract.exe</code> to enable live screenshot OCR.
+              <strong>OCR Engine Not Available:</strong> Neither Tesseract OCR nor <code>rapidocr-onnxruntime</code> was detected on this machine.
             </div>
             <form id="imageForm" novalidate>
               <label class="dropzone" id="imageDropzone" for="imageInput">
@@ -309,7 +410,7 @@
                 <button type="button" id="imageClearBtn" class="btn btn-secondary">Clear</button>
               </div>
               <p class="note-muted">
-                Scope note: Image analysis performs OCR text extraction and text/URL heuristics only. Visual logo matching or visual AI comparison is not implemented.
+                Scope note: Image analysis performs OCR text extraction and text/URL heuristics only. Visual logo matching is not implemented.
               </p>
             </form>
           </div>
@@ -317,85 +418,95 @@
 
         <!-- ==================== 3. SCAN HISTORY ==================== -->
         <section id="view-history" class="view-section" hidden>
-          <div class="panel">
+          <div class="glass-surface panel-pad">
             <div class="panel-head">
               <div>
-                <div class="panel-title">Scan History</div>
-                <div class="panel-sub" id="historySubtext">Stored locally in SQLite (<code>instance/history.db</code>).</div>
+                <div class="panel-title">Scan History &amp; Audit Log</div>
+                <div class="panel-sub" id="historySubtext">Stored locally in SQLite WAL (<code>instance/history.db</code>).</div>
               </div>
               <div class="actions-row">
                 <button type="button" id="refreshHistoryBtn" class="btn btn-secondary btn-sm">Refresh</button>
                 <button type="button" id="clearHistoryBtn" class="btn btn-danger btn-sm">Clear History</button>
               </div>
             </div>
+
+            <div class="history-filters">
+              <input id="historySearchInput" type="text" class="input-control" placeholder="Search URL, message preview, or summary...">
+              <select id="historyTypeFilter" class="select-control" aria-label="Filter by scan type">
+                <option value="">All Types</option>
+                <option value="url">URL</option>
+                <option value="message">Message</option>
+                <option value="image">Image / OCR</option>
+              </select>
+              <select id="historyRiskFilter" class="select-control" aria-label="Filter by risk category">
+                <option value="">All Risks</option>
+                <option value="HIGH RISK">HIGH RISK</option>
+                <option value="MEDIUM RISK">MEDIUM RISK</option>
+                <option value="LOW RISK">LOW RISK</option>
+              </select>
+            </div>
+
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>ID</th>
                     <th>Timestamp</th>
-                    <th>Scan Type</th>
+                    <th>Type</th>
                     <th>Content Preview</th>
-                    <th>Score</th>
+                    <th>Risk</th>
+                    <th>ML</th>
                     <th>Category</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="historyTableBody"></tbody>
               </table>
-              <p class="empty-state" id="historyEmpty" hidden>No scan records found in SQLite.</p>
+              <p class="empty-state" id="historyEmpty" hidden>No matching scan records found in SQLite.</p>
             </div>
           </div>
         </section>
 
-        <!-- ==================== 4. ABOUT PROJECT ==================== -->
+        <!-- ==================== 4. MODELS & ABOUT ==================== -->
         <section id="view-about" class="view-section" hidden>
-          <div class="panel">
+          <div class="glass-surface panel-pad">
             <div class="panel-head">
               <div>
                 <div class="panel-title">PhishGuard — Multimodal Phishing &amp; Brand Spoofing Detection</div>
                 <div class="panel-sub">Team 21 · Ayushi Saxena, Priyal, Aishi Kushwaha</div>
               </div>
             </div>
-            <p class="panel-sub" style="margin-bottom: 14px;">
-              <strong>Objective:</strong> Provide a practical, offline-safe cybersecurity investigation console for evaluating suspicious URLs, messages, and screenshots using explainable heuristic rules and OCR text inspection.
-            </p>
             <div class="about-grid">
               <div>
-                <div class="section-label">Analysis Capabilities</div>
-                <ul class="about-list">
-                  <li><strong>URL Analysis:</strong> Syntax parsing, HTTP/HTTPS, IP hostnames, '@' redirection tricks, subdomain depth, encoding, URL shorteners, and brand spoofing rules.</li>
-                  <li><strong>Message Analysis:</strong> Multi-pattern checks for urgency, account threats, OTP/password/KYC/payment lures, prize scams, and embedded URL evaluation.</li>
-                  <li><strong>Image / OCR Analysis:</strong> OpenCV grayscale/threshold preprocessing with Tesseract OCR text extraction and URL/message evaluation.</li>
-                  <li><strong>Risk Assessment:</strong> Transparent weighted heuristic scoring (0–100) with deduplicated indicators across modules.</li>
-                </ul>
+                <div class="section-label">Trained ML Models (<code class="mono">/api/model-info</code>)</div>
+                <div id="aboutModelInfo" class="model-cards-stack"></div>
               </div>
               <div>
-                <div class="section-label">Technology Stack &amp; Limitations</div>
+                <div class="section-label">Architecture &amp; Capabilities</div>
                 <ul class="about-list">
-                  <li><strong>Technology Stack:</strong> Python, Flask, SQLite, OpenCV, Pillow, pytesseract, Tesseract OCR, HTML/CSS/JavaScript, pytest.</li>
-                  <li><strong>Heuristic-Based (Not ML):</strong> Scores come from deterministic rules and edit-distance checks, not a trained ML classifier.</li>
-                  <li><strong>No Visual Logo Detection:</strong> OCR checks extracted text and visible URLs only; visual logo verification is not implemented.</li>
-                  <li><strong>No Live URL Fetching:</strong> Submitted URLs are never visited or opened, and no external WHOIS or threat-intel APIs are queried.</li>
+                  <li><strong>URL Engine:</strong> 40-feature Random Forest + static structural heuristics (IP, `@`, Punycode, shorteners, subdomain depth).</li>
+                  <li><strong>Message NLP:</strong> TF-IDF (1–2 n-grams) + LogisticRegression + 9 social-engineering rule groups + embedded URL extraction.</li>
+                  <li><strong>Brand Protection:</strong> 20+ global &amp; Indian banking/UPI brands with Levenshtein typosquatting &amp; homoglyph checks.</li>
+                  <li><strong>Database:</strong> SQLite WAL mode with masked sensitive previews, ML scores, scan durations, and search filters.</li>
                 </ul>
               </div>
             </div>
-            <div style="margin-top: 14px;">
-              <div class="section-label">Configured Brands (<code>brands.json</code>)</div>
+            <div style="margin-top: 18px;">
+              <div class="section-label">Configured Brands (<span id="aboutBrandCount">0</span>)</div>
               <div id="aboutBrandsList" class="brand-tags"></div>
             </div>
           </div>
         </section>
 
         <!-- ==================== FEEDBACK & EVIDENCE WORKSPACE ==================== -->
-        <div id="loadingBar" class="loading-bar" hidden>
+        <div id="loadingBar" class="loading-bar glass-surface" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <span id="loadingText">Analyzing input...</span>
         </div>
 
         <div id="errorBox" class="error-box" role="alert" hidden></div>
 
-        <section id="evidenceWorkspace" class="evidence-panel" hidden>
+        <section id="evidenceWorkspace" class="evidence-panel glass-surface" hidden>
           <div class="evidence-header" id="evHeader">
             <div class="evidence-score-group">
               <div class="score-pill-box" id="evScoreBox">
@@ -406,6 +517,7 @@
                 <div class="badge-row">
                   <span class="risk-badge" id="evRiskBadge">LOW RISK</span>
                   <span class="mode-badge" id="evModeBadge">URL</span>
+                  <span class="ml-badge" id="evMlBadge" hidden>ML: —</span>
                   <span class="meta-line" id="evMetaLine"></span>
                 </div>
                 <div class="target-line" id="evTargetLine">Investigation Result</div>
@@ -421,7 +533,7 @@
               <div id="evIndList" class="indicator-stack"></div>
             </div>
             <div class="evidence-col">
-              <div class="section-label">Recommendations</div>
+              <div class="section-label">Actionable Recommendations</div>
               <ul id="evRecsList" class="recs-list"></ul>
               <div class="method-note" id="evMethodNote"></div>
             </div>
@@ -456,21 +568,21 @@
 
   <!-- ==================== SETTINGS MODAL ==================== -->
   <div class="modal-backdrop" id="settingsModal" hidden>
-    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-dialog glass-surface" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
       <div class="modal-head">
         <div class="modal-title" id="settingsModalTitle">Appearance Settings</div>
         <button type="button" class="btn btn-secondary btn-sm" id="closeSettingsBtn">Close</button>
       </div>
       <div class="modal-body">
-        <div class="panel-sub">Select console theme. Preference is saved automatically in browser localStorage.</div>
+        <div class="panel-sub">Choose your console theme. Preference is persisted in browser localStorage.</div>
         <div class="theme-options">
           <button type="button" class="theme-option" id="selectDarkBtn" data-set-theme="dark">
-            <strong>Dark Mode</strong>
-            <span>Midnight (#0B1220) &amp; Steel Navy (#18263A)</span>
+            <strong>Obsidian Cyber (Dark)</strong>
+            <span>Deep Slate (#070B12) &amp; Emerald-Cyan (#10B981)</span>
           </button>
           <button type="button" class="theme-option" id="selectLightBtn" data-set-theme="light">
-            <strong>Light Mode</strong>
-            <span>Soft Slate (#F4F7FB) &amp; White Panels</span>
+            <strong>Porcelain Sentinel (Light)</strong>
+            <span>Frost Slate (#DCE4EE) &amp; Indigo-Teal (#0D9488)</span>
           </button>
         </div>
       </div>
@@ -482,7 +594,7 @@
 
   <!-- ==================== SCAN DETAIL MODAL ==================== -->
   <div class="modal-backdrop" id="detailModal" hidden>
-    <div class="modal-dialog modal-lg" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div class="modal-dialog modal-lg glass-surface" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
       <div class="modal-head">
         <div class="modal-title" id="detailModalTitle">Saved Scan Details</div>
         <button type="button" class="btn btn-secondary btn-sm" id="closeDetailBtn">Close</button>
@@ -493,7 +605,7 @@
 
   <!-- ==================== CONFIRMATION MODAL ==================== -->
   <div class="modal-backdrop" id="confirmModal" hidden>
-    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-dialog glass-surface" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
       <div class="modal-head">
         <div class="modal-title" id="confirmModalTitle">Confirm Action</div>
       </div>

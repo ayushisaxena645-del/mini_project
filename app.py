@@ -16,17 +16,31 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 
 from modules import PROJECT_ROOT, UPLOADS_DIR, brand_detection, database
 from modules.image_analysis import (
     MAX_IMAGE_BYTES,
     analyze_screenshot,
-    configure_tesseract,
+    get_ocr_capabilities,
     validate_uploaded_image,
 )
 from modules.message_analysis import analyze_message
 from modules.url_analysis import analyze_url
+
+try:
+    from modules.ml_model import (
+        ensure_model_trained,
+        get_active_url_model,
+        get_model_info,
+        set_active_url_model,
+    )
+    _ML_READY = ensure_model_trained()
+except Exception:
+    _ML_READY = False
+    def get_model_info(): return {"ml_available": False}
+    def get_active_url_model(): return "heuristics_only"
+    def set_active_url_model(_m): return {"ok": False, "error": "ML module unavailable"}
 
 app = Flask(
     __name__,
@@ -57,9 +71,21 @@ def add_security_headers(response):
 # Web Dashboard Route
 # ---------------------------------------------------------------------------
 
+REACT_DIST_DIR = os.path.join(PROJECT_ROOT, "frontend-react", "dist")
+
+
 @app.get("/")
 def home():
+    react_index = os.path.join(REACT_DIST_DIR, "index.html")
+    if os.path.isfile(react_index):
+        return send_from_directory(REACT_DIST_DIR, "index.html")
     return render_template("index.html")
+
+
+@app.get("/assets/<path:filename>")
+def react_assets(filename: str):
+    assets_dir = os.path.join(REACT_DIST_DIR, "assets")
+    return send_from_directory(assets_dir, filename)
 
 
 # ---------------------------------------------------------------------------
@@ -68,15 +94,35 @@ def home():
 
 @app.get("/api/health")
 def api_health():
-    ocr_available, _ = configure_tesseract()
+    ocr_caps = get_ocr_capabilities()
     return jsonify({
         "status": "ok",
         "app": "PHISHGUARD",
         "project": "PHISHGUARD - Multimodal Phishing & Brand Spoofing Analysis (Team 21)",
-        "ocr_available": ocr_available,
+        "ocr_available": ocr_caps["ocr_available"],
+        "tesseract_installed": ocr_caps["tesseract_installed"],
+        "rapidocr_installed": ocr_caps["rapidocr_installed"],
+        "ocr_engine": ocr_caps["ocr_engine"],
+        "ml_available": _ML_READY,
+        "active_url_model": get_active_url_model(),
         "database_ready": True,
         "max_image_mb": round(MAX_IMAGE_BYTES / (1024 * 1024), 1),
     })
+
+
+@app.get("/api/model-info")
+def api_model_info():
+    return jsonify(get_model_info()), 200
+
+
+@app.post("/api/model-select")
+def api_model_select():
+    data = request.get_json(silent=True) or {}
+    model_key = str(data.get("model", "")).strip()
+    res = set_active_url_model(model_key)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 200
 
 
 @app.get("/api/stats")
@@ -136,6 +182,8 @@ def api_analyze_url():
             indicators_count=result["indicators_count"],
             summary=result["explanation"],
             result_dict=result,
+            ml_score=result.get("ml_score"),
+            scan_duration_ms=int(elapsed * 1000),
         )
         result["scan_id"] = scan_id
     except Exception:
@@ -173,6 +221,8 @@ def api_analyze_message():
             indicators_count=result["indicators_count"],
             summary=result["explanation"],
             result_dict=result,
+            ml_score=result.get("ml_score"),
+            scan_duration_ms=int(elapsed * 1000),
         )
         result["scan_id"] = scan_id
     except Exception:
@@ -232,12 +282,55 @@ def api_analyze_image():
             indicators_count=result["indicators_count"],
             summary=result["explanation"],
             result_dict=result,
+            ml_score=result.get("ml_score"),
+            scan_duration_ms=int(elapsed * 1000),
         )
         result["scan_id"] = scan_id
     except Exception:
         result["scan_id"] = None
 
     return jsonify(result), 200
+
+
+@app.post("/api/analyze-batch")
+def api_analyze_batch():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("urls"), list):
+        return jsonify({"valid": False, "error": "Invalid JSON payload. Expected {\"urls\": [...]}"}), 400
+
+    raw_urls = [u for u in data["urls"] if isinstance(u, str) and u.strip()]
+    if not raw_urls:
+        return jsonify({"valid": False, "error": "Please provide at least one URL to analyze."}), 400
+    if len(raw_urls) > 25:
+        return jsonify({"valid": False, "error": "Batch limit is 25 URLs per request."}), 400
+
+    started = time.perf_counter()
+    results = []
+    for u in raw_urls:
+        res = analyze_url(u)
+        if res.get("valid"):
+            try:
+                scan_id = database.save_scan(
+                    scan_type="url",
+                    target_preview=res["url"],
+                    score=res["risk_score"],
+                    risk_category=res["risk_category"],
+                    indicators_count=res["indicators_count"],
+                    summary=res["explanation"],
+                    result_dict=res,
+                    ml_score=res.get("ml_score"),
+                )
+                res["scan_id"] = scan_id
+            except Exception:
+                res["scan_id"] = None
+        results.append(res)
+
+    return jsonify({
+        "valid": True,
+        "count": len(results),
+        "seconds": round(time.perf_counter() - started, 3),
+        "results": results,
+    }), 200
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +341,19 @@ def api_analyze_image():
 def api_history():
     try:
         limit = request.args.get("limit", default=50, type=int)
-        items = database.get_recent_scans(limit=limit)
+        q = request.args.get("q", default="", type=str)
+        scan_type = request.args.get("type", default=None, type=str)
+        risk_cat = request.args.get("risk", default=None, type=str)
+
+        if q.strip() or scan_type or risk_cat:
+            items = database.search_scans(
+                query=q,
+                scan_type=scan_type,
+                risk_category=risk_cat,
+                limit=limit,
+            )
+        else:
+            items = database.get_recent_scans(limit=limit)
         stats = database.get_stats()
         return jsonify({"items": items, "stats": stats}), 200
     except Exception:
@@ -323,8 +428,12 @@ if __name__ == "__main__":
     print(" PHISHGUARD — Team 21")
     print(" Multimodal Phishing & Brand Spoofing Analysis")
     print(f" Console URL: http://127.0.0.1:{port}")
+    print(" Server:      Waitress Production WSGI")
     print("========================================================\n")
     try:
+        from waitress import serve
+        serve(app, host="127.0.0.1", port=port, threads=6)
+    except ImportError:
         app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False)
     except OSError as exc:
         print(f"ERROR: Could not bind to 127.0.0.1:{port} ({exc}).")

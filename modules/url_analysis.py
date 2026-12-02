@@ -4,6 +4,9 @@ Integrated & upgraded from Ayushi's URL analysis engine.
 
 Performs static, rule-based structural and heuristic analysis of URLs WITHOUT
 ever opening, fetching, or visiting user-submitted links.
+
+Upgrade: Integrates ML model score (Random Forest) as a secondary indicator
+alongside the transparent heuristic rule engine.
 """
 
 import ipaddress
@@ -13,6 +16,14 @@ from urllib.parse import parse_qs, urlparse
 
 from modules.brand_detection import detect_brands_in_url
 from modules.risk_scoring import assess_risk
+
+# ML model — imported lazily so the app still works without scikit-learn
+try:
+    from modules.ml_model import get_ml_score as _get_ml_score
+    _ML_ENABLED = True
+except ImportError:
+    _ML_ENABLED = False
+    def _get_ml_score(_url): return {"ml_available": False}
 
 # Sensitive keywords frequently found in credential-harvesting and scam URLs
 SUSPICIOUS_KEYWORDS = [
@@ -482,9 +493,43 @@ def check_encoding_and_structure(raw_url: str, parsed_url, hostname_only: str) -
 # Main Public Entry Point
 # ---------------------------------------------------------------------------
 
+def _check_ml_model(url: str, official_brand: Optional[str]) -> Optional[dict]:
+    """
+    Run the ML phishing classifier as a supplementary indicator.
+    Only added when ML is confident (≥70% probability) AND it's not an official brand domain.
+    """
+    if not _ML_ENABLED:
+        return None
+    try:
+        ml = _get_ml_score(url)
+        if not ml.get("ml_available"):
+            return None
+        confidence = ml.get("ml_confidence", 0.0) or 0.0
+        # Only inject as indicator if ML is strongly confident and no official brand
+        if ml.get("ml_label") == "phishing" and confidence >= 0.70 and not official_brand:
+            weight = min(30, int(confidence * 35))
+            severity = "high" if confidence >= 0.85 else "medium"
+            return {
+                "id": "ml_phishing_classifier",
+                "name": f"ML Classifier: Phishing Pattern ({int(confidence*100)}% confidence)",
+                "source": "ml_model",
+                "severity": severity,
+                "weight": weight,
+                "reason": (
+                    f"Random Forest model flagged this URL with {int(confidence*100)}% phishing probability "
+                    f"based on 40 structural/lexical features (trained on ~3,000 URLs)."
+                ),
+                "ml_score": ml.get("ml_score"),
+                "ml_confidence": confidence,
+            }
+    except Exception:
+        pass
+    return None
+
+
 def analyze_url(url: str) -> dict:
     """
-    Validate and analyze a URL using static structural and brand-spoofing heuristics.
+    Validate and analyze a URL using static structural heuristics + ML model.
     Does NOT visit or connect to the URL.
     """
     if not url or not isinstance(url, str) or not url.strip():
@@ -543,6 +588,26 @@ def analyze_url(url: str) -> dict:
     indicators.extend(check_encoding_and_structure(normalized_url, parsed, clean_host_only))
     indicators.extend(brand_info.get("indicators", []))
 
+    # ML supplementary indicator
+    ml_indicator = _check_ml_model(normalized_url, official_brand)
+    if ml_indicator:
+        indicators.append(ml_indicator)
+
+    # Gather ML metadata for response (regardless of indicator threshold)
+    ml_meta = {}
+    if _ML_ENABLED:
+        try:
+            ml_raw = _get_ml_score(normalized_url)
+            if ml_raw.get("ml_available"):
+                ml_meta = {
+                    "ml_score": ml_raw.get("ml_score"),
+                    "ml_label": ml_raw.get("ml_label"),
+                    "ml_confidence": ml_raw.get("ml_confidence"),
+                    "ml_model": ml_raw.get("ml_model"),
+                }
+        except Exception:
+            pass
+
     scheme = (parsed.scheme or "http").lower()
     extra_note = (
         "HTTPS encrypts traffic in transit, but phishing sites can also obtain HTTPS certificates."
@@ -552,7 +617,7 @@ def analyze_url(url: str) -> dict:
     risk = assess_risk(indicators, scan_type="url", extra_context=extra_note)
 
     disclaimer = (
-        "Heuristic URL screening only: Team 21 does not open, crawl, or query live websites or "
+        "Heuristic + ML URL screening: Team 21 does not open, crawl, or query live websites or "
         "threat-intelligence feeds. A LOW RISK score does not guarantee a website is legitimate."
     )
 
@@ -580,9 +645,10 @@ def analyze_url(url: str) -> dict:
         "indicators": risk["indicators"],
         "scoring_method": risk["scoring_method"],
         "disclaimer": disclaimer,
+        **ml_meta,
     }
 
 
 def analyze(url: str) -> dict:
-    """Compatibility alias."""
+    """Compatibility alias for legacy callers."""
     return analyze_url(url)

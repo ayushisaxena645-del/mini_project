@@ -1,942 +1,766 @@
-/**
- * PhishGuard — Team 21
- * Frontend Console Controller (Connected to Flask /api/* endpoints)
- */
+/* ==========================================================================
+   PhishGuard — Team 21 Frontend Controller
+   Powers REPOMIND-inspired shell, 3D Showcase Carousel, ML + Heuristic
+   Scanners (URL, Batch, Message, Image/OCR), and Searchable SQLite History.
+   ========================================================================== */
 
-const $ = (id) => document.getElementById(id);
+(function () {
+  "use strict";
 
-const THEME_KEY = "phishguard.theme";
-const MODES = ["url", "message", "image"];
+  const $ = (id) => document.getElementById(id);
 
-// ---------------------------------------------------------------------------
-// Theme Management (Dark & Light Mode with localStorage Persistence)
-// ---------------------------------------------------------------------------
+  const state = {
+    currentView: "overview",
+    currentMode: "url",
+    selectedFile: null,
+    showcaseIdx: 0,
+    confirmCallback: null,
+    historyTimer: null,
+  };
 
-function getSavedTheme() {
-  try {
-    const t = localStorage.getItem(THEME_KEY);
-    return t === "light" || t === "dark" ? t : "dark";
-  } catch (_e) {
-    return "dark";
-  }
-}
-
-function applyTheme(theme) {
-  const next = theme === "light" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  try {
-    localStorage.setItem(THEME_KEY, next);
-  } catch (_e) {
-    /* ignore storage failures */
-  }
-
-  const isLight = next === "light";
-  $("themeIconSun").hidden = !isLight;
-  $("themeIconMoon").hidden = isLight;
-  $("themeToggleText").textContent = isLight ? "Light" : "Dark";
-
-  $("selectDarkBtn").classList.toggle("active", !isLight);
-  $("selectLightBtn").classList.toggle("active", isLight);
-}
-
-$("sidebarThemeToggle").addEventListener("click", () => {
-  const current = document.documentElement.getAttribute("data-theme") || "dark";
-  applyTheme(current === "dark" ? "light" : "dark");
-});
-
-document.querySelectorAll("[data-set-theme]").forEach((btn) => {
-  btn.addEventListener("click", () => applyTheme(btn.dataset.setTheme));
-});
-
-// ---------------------------------------------------------------------------
-// Utilities & Safe JSON Fetch
-// ---------------------------------------------------------------------------
-
-function esc(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[c]));
-}
-
-function categoryClass(category) {
-  const up = String(category || "").toUpperCase();
-  if (up.includes("HIGH") || up === "PHISHING") return "cat-high";
-  if (up.includes("MEDIUM") || up === "SUSPICIOUS") return "cat-medium";
-  return "cat-low";
-}
-
-function formatTimestamp(ts) {
-  if (!ts) return "-";
-  const iso = ts.includes("T") ? ts : ts.replace(" ", "T") + "Z";
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return ts;
-  return dt.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-}
-
-async function apiJson(url, options = {}) {
-  let response;
-  try {
-    response = await fetch(url, { cache: "no-store", ...options });
-  } catch (_err) {
-    throw new Error(
-      "Cannot reach the PhishGuard backend. Ensure app.py is running and open http://127.0.0.1:5000."
-    );
+  // ------------------------------------------------------------------------
+  // Utilities
+  // ------------------------------------------------------------------------
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
-  const ct = response.headers.get("content-type") || "";
-  if (!ct.includes("application/json")) {
-    throw new Error(
-      `Unexpected non-JSON response (HTTP ${response.status}) from ${url}. Verify that PhishGuard is running on this port.`
-    );
+  function riskClass(cat) {
+    const u = (cat || "").toUpperCase();
+    if (u.includes("HIGH")) return "high";
+    if (u.includes("MED")) return "med";
+    return "low";
   }
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || data.message || `Request failed (HTTP ${response.status}).`);
+  function formatBytes(bytes) {
+    if (!bytes) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
-  return data;
-}
 
-function showLoading(visible, message = "Analyzing input...") {
-  $("loadingText").textContent = message;
-  $("loadingBar").hidden = !visible;
-}
+  // ------------------------------------------------------------------------
+  // Theme Management
+  // ------------------------------------------------------------------------
+  function applyTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    try {
+      localStorage.setItem("phishguard.theme", t);
+    } catch (_e) {}
 
-function showError(message) {
-  $("errorBox").textContent = message;
-  $("errorBox").hidden = false;
-}
+    const isLight = t === "light";
+    $("themeIconSun").hidden = !isLight;
+    $("themeIconMoon").hidden = isLight;
+    $("themeToggleText").textContent = isLight ? "Light" : "Dark";
 
-function clearFeedback() {
-  $("errorBox").hidden = true;
-  $("errorBox").textContent = "";
-}
-
-// ---------------------------------------------------------------------------
-// Navigation & Sidebar
-// ---------------------------------------------------------------------------
-
-let activeNavKey = "overview";
-
-function closeMobileSidebar() {
-  $("sidebar").classList.remove("open");
-  $("sidebarBackdrop").classList.remove("show");
-}
-
-function setActiveSidebarNav(navKey) {
-  activeNavKey = navKey;
-  document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.nav === navKey);
-  });
-}
-
-function switchScanMode(modeName, updateNav = true) {
-  const target = MODES.includes(modeName) ? modeName : "url";
-  MODES.forEach((m) => {
-    $("mode-" + m).hidden = m !== target;
-  });
-  document.querySelectorAll(".mode-tab[data-mode]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.mode === target);
-  });
-
-  if (updateNav && activeNavKey !== "investigation") {
-    setActiveSidebarNav(target);
-    const titles = {
-      url: "URL Analysis",
-      message: "Message Analysis",
-      image: "Image / OCR Analysis",
-    };
-    $("topbarTitle").textContent = titles[target] || "New Investigation";
+    $("selectDarkBtn")?.classList.toggle("active", !isLight);
+    $("selectLightBtn")?.classList.toggle("active", isLight);
   }
-  clearFeedback();
-}
 
-function navigateTo(navKey, modeOverride) {
-  const isScanView = navKey === "investigation" || MODES.includes(navKey);
-  $("view-overview").hidden = navKey !== "overview";
-  $("view-investigation").hidden = !isScanView;
-  $("view-history").hidden = navKey !== "history";
-  $("view-about").hidden = navKey !== "about";
+  function initTheme() {
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(current);
 
-  setActiveSidebarNav(navKey);
+    $("sidebarThemeToggle")?.addEventListener("click", () => {
+      const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+    });
 
-  const titles = {
+    document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => applyTheme(btn.getAttribute("data-set-theme")));
+    });
+  }
+
+  // ------------------------------------------------------------------------
+  // Navigation & Modes
+  // ------------------------------------------------------------------------
+  const VIEW_TITLES = {
     overview: "Overview",
     investigation: "New Investigation",
-    url: "URL Analysis",
-    message: "Message Analysis",
-    image: "Image / OCR Analysis",
     history: "Scan History",
-    about: "About Project",
+    about: "Models & About",
   };
-  $("topbarTitle").textContent = titles[navKey] || "PhishGuard";
-  $("topbarInvestigateBtn").hidden = isScanView;
 
-  if (!isScanView) {
-    $("evidenceWorkspace").hidden = true;
-  }
+  function switchView(viewName, modeName) {
+    const targetView = ["url", "batch", "message", "image"].includes(viewName)
+      ? "investigation"
+      : viewName;
 
-  clearFeedback();
-  closeMobileSidebar();
+    state.currentView = targetView;
 
-  if (isScanView) {
-    const mode = modeOverride || (MODES.includes(navKey) ? navKey : "url");
-    switchScanMode(mode, false);
-  } else if (navKey === "overview") {
-    loadOverview();
-  } else if (navKey === "history") {
-    loadHistoryTable();
-  } else if (navKey === "about") {
-    loadAboutBrands();
-  }
-}
+    document.querySelectorAll(".view-section").forEach((sec) => {
+      sec.hidden = sec.id !== `view-${targetView}`;
+    });
 
-document.querySelectorAll(".nav-item[data-nav]").forEach((btn) => {
-  btn.addEventListener("click", () => navigateTo(btn.dataset.nav, btn.dataset.mode));
-});
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      const nav = btn.getAttribute("data-nav");
+      const active =
+        nav === viewName ||
+        (targetView === "investigation" && nav === "investigation" && !modeName);
+      btn.classList.toggle("active", active);
+    });
 
-document.querySelectorAll(".mode-tab[data-mode]").forEach((btn) => {
-  btn.addEventListener("click", () => switchScanMode(btn.dataset.mode, true));
-});
+    $("topbarTitle").textContent = VIEW_TITLES[targetView] || "PhishGuard";
 
-$("topbarInvestigateBtn").addEventListener("click", () => navigateTo("investigation", "url"));
-$("overviewNewBtn").addEventListener("click", () => navigateTo("investigation", "url"));
-$("overviewHistoryBtn").addEventListener("click", () => navigateTo("history"));
-
-$("collapseSidebarBtn").addEventListener("click", () => {
-  $("sidebar").classList.toggle("collapsed");
-});
-
-$("mobileMenuBtn").addEventListener("click", () => {
-  $("sidebar").classList.toggle("open");
-  $("sidebarBackdrop").classList.toggle("show");
-});
-
-$("sidebarBackdrop").addEventListener("click", closeMobileSidebar);
-
-$("closeEvidenceBtn").addEventListener("click", () => {
-  $("evidenceWorkspace").hidden = true;
-});
-
-// ---------------------------------------------------------------------------
-// Modals (Settings, Detail View, Custom Confirm)
-// ---------------------------------------------------------------------------
-
-function openSettingsModal() {
-  $("settingsModal").hidden = false;
-}
-
-function closeSettingsModal() {
-  $("settingsModal").hidden = true;
-}
-
-$("openSettingsBtn").addEventListener("click", openSettingsModal);
-$("topbarSettingsBtn").addEventListener("click", openSettingsModal);
-$("closeSettingsBtn").addEventListener("click", closeSettingsModal);
-$("doneSettingsBtn").addEventListener("click", closeSettingsModal);
-$("settingsModal").addEventListener("click", (e) => {
-  if (e.target === $("settingsModal")) closeSettingsModal();
-});
-
-function closeDetailModal() {
-  $("detailModal").hidden = true;
-}
-
-$("closeDetailBtn").addEventListener("click", closeDetailModal);
-$("detailModal").addEventListener("click", (e) => {
-  if (e.target === $("detailModal")) closeDetailModal();
-});
-
-let confirmResolver = null;
-
-function askConfirm(title, message) {
-  $("confirmModalTitle").textContent = title;
-  $("confirmModalMessage").textContent = message;
-  $("confirmModal").hidden = false;
-  return new Promise((resolve) => {
-    confirmResolver = resolve;
-  });
-}
-
-function finishConfirm(result) {
-  $("confirmModal").hidden = true;
-  if (confirmResolver) {
-    const fn = confirmResolver;
-    confirmResolver = null;
-    fn(result);
-  }
-}
-
-$("confirmCancelBtn").addEventListener("click", () => finishConfirm(false));
-$("confirmOkBtn").addEventListener("click", () => finishConfirm(true));
-$("confirmModal").addEventListener("click", (e) => {
-  if (e.target === $("confirmModal")) finishConfirm(false);
-});
-
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    if (!$("confirmModal").hidden) finishConfirm(false);
-    if (!$("detailModal").hidden) closeDetailModal();
-    if (!$("settingsModal").hidden) closeSettingsModal();
-  }
-});
-
-// ---------------------------------------------------------------------------
-// System Status, Overview & History
-// ---------------------------------------------------------------------------
-
-async function loadHealth() {
-  try {
-    const data = await apiJson("/api/health");
-    $("dbDot").className = data.database_ready ? "dot dot-low" : "dot dot-high";
-    $("dbStatusText").textContent = data.database_ready ? "Connected" : "Unavailable";
-    $("sidebarDbState").textContent = data.database_ready ? "SQLite Ready" : "DB Offline";
-
-    if (data.ocr_available) {
-      $("ocrDot").className = "dot dot-low";
-      $("ocrStatusText").textContent = "Installed";
-      $("ocrMissingNotice").hidden = true;
+    if (targetView === "investigation") {
+      switchMode(modeName || (["url", "batch", "message", "image"].includes(viewName) ? viewName : state.currentMode));
     } else {
-      $("ocrDot").className = "dot dot-med";
-      $("ocrStatusText").textContent = "Not Installed";
-      $("ocrMissingNotice").hidden = false;
+      hideEvidence();
     }
-  } catch (_err) {
-    $("dbDot").className = "dot dot-high";
-    $("dbStatusText").textContent = "Server Offline";
-    $("ocrDot").className = "dot dot-high";
-    $("ocrStatusText").textContent = "Unavailable";
-    $("sidebarDbState").textContent = "Offline";
-  }
-}
 
-function updateThreatDistribution(stats) {
-  const high = stats.high_risk ?? 0;
-  const med = stats.medium_risk ?? 0;
-  const low = stats.low_risk ?? 0;
-  const totalClassified = high + med + low;
+    if (targetView === "history") loadHistory();
+    if (targetView === "overview") refreshDashboard();
+    if (targetView === "about") loadAboutInfo();
 
-  $("legHigh").textContent = high;
-  $("legMed").textContent = med;
-  $("legLow").textContent = low;
-
-  if (totalClassified === 0) {
-    $("distHigh").style.width = "0%";
-    $("distMed").style.width = "0%";
-    $("distLow").style.width = "0%";
-    $("distSubtext").textContent = "No classified scans recorded yet.";
-    return;
+    // Close mobile sidebar
+    $("sidebar")?.classList.remove("mobile-open");
+    $("sidebarBackdrop")?.classList.remove("active");
   }
 
-  $("distHigh").style.width = `${((high / totalClassified) * 100).toFixed(1)}%`;
-  $("distMed").style.width = `${((med / totalClassified) * 100).toFixed(1)}%`;
-  $("distLow").style.width = `${((low / totalClassified) * 100).toFixed(1)}%`;
-  $("distSubtext").textContent = `Based on ${totalClassified} classified scan(s) in SQLite.`;
-}
-
-async function loadOverview() {
-  try {
-    const data = await apiJson("/api/history?limit=6");
-    const stats = data.stats || {};
-    $("statTotal").textContent = stats.total_scans ?? 0;
-    $("statHigh").textContent = stats.high_risk ?? 0;
-    $("statMedium").textContent = stats.medium_risk ?? 0;
-    $("statLow").textContent = stats.low_risk ?? 0;
-
-    updateThreatDistribution(stats);
-    renderHistoryRows(data.items || [], $("recentTableBody"), $("recentEmpty"), {
-      overviewMode: true,
+  function switchMode(mode) {
+    state.currentMode = mode;
+    document.querySelectorAll(".mode-tab").forEach((tab) => {
+      tab.classList.toggle("active", tab.getAttribute("data-mode") === mode);
     });
-  } catch (err) {
-    showError(err.message);
-  }
-}
-
-async function loadHistoryTable() {
-  clearFeedback();
-  try {
-    const data = await apiJson("/api/history?limit=100");
-    const items = data.items || [];
-    const total = data.stats?.total_scans ?? items.length;
-    $("historySubtext").textContent = `Showing ${items.length} of ${total} record(s) from SQLite (instance/history.db).`;
-    renderHistoryRows(items, $("historyTableBody"), $("historyEmpty"), {
-      overviewMode: false,
+    ["url", "batch", "message", "image"].forEach((m) => {
+      const panel = $(`mode-${m}`);
+      if (panel) panel.hidden = m !== mode;
     });
-  } catch (err) {
-    showError(err.message);
-  }
-}
-
-function renderHistoryRows(items, tbodyEl, emptyEl, opts) {
-  emptyEl.hidden = items.length > 0;
-  tbodyEl.innerHTML = items
-    .map((item) => {
-      const cat = item.risk_category || "LOW RISK";
-      const catCls = categoryClass(cat);
-      const scoreText = item.score == null ? "N/A" : `${item.score}/100`;
-
-      if (opts.overviewMode) {
-        return `
-          <tr>
-            <td>${esc(formatTimestamp(item.created))}</td>
-            <td><span class="mode-badge">${esc(item.scan_type || "url")}</span></td>
-            <td><span class="risk-badge ${catCls}">${esc(cat)}</span></td>
-            <td><strong>${esc(scoreText)}</strong></td>
-            <td class="preview-cell">${esc(item.target_preview || "")}</td>
-            <td><button type="button" class="btn btn-secondary btn-sm view-scan-btn" data-scan-id="${item.id}">Details</button></td>
-          </tr>
-        `;
-      }
-
-      return `
-        <tr>
-          <td>#${item.id}</td>
-          <td>${esc(formatTimestamp(item.created))}</td>
-          <td><span class="mode-badge">${esc(item.scan_type || "url")}</span></td>
-          <td class="preview-cell">${esc(item.target_preview || "")}</td>
-          <td><strong>${esc(scoreText)}</strong></td>
-          <td><span class="risk-badge ${catCls}">${esc(cat)}</span></td>
-          <td>
-            <div class="row-actions">
-              <button type="button" class="btn btn-secondary btn-sm view-scan-btn" data-scan-id="${item.id}">Details</button>
-              <button type="button" class="btn btn-danger btn-sm del-scan-btn" data-scan-id="${item.id}">Delete</button>
-            </div>
-          </td>
-        </tr>
-      `;
-    })
-    .join("");
-}
-
-document.addEventListener("click", async (event) => {
-  const viewBtn = event.target.closest(".view-scan-btn");
-  if (viewBtn) {
-    const scanId = viewBtn.dataset.scanId;
-    if (!scanId) return;
-    clearFeedback();
-    showLoading(true, "Loading saved scan record...");
-    try {
-      const data = await apiJson(`/api/history/${scanId}`);
-      openDetailModal(data);
-    } catch (err) {
-      showError(err.message);
-    } finally {
-      showLoading(false);
-    }
-    return;
+    hideError();
   }
 
-  const delBtn = event.target.closest(".del-scan-btn");
-  if (delBtn) {
-    const scanId = delBtn.dataset.scanId;
-    if (!scanId) return;
-    const confirmed = await askConfirm(
-      "Delete Scan Record",
-      `Permanently remove scan record #${scanId} from SQLite history?`
-    );
-    if (!confirmed) return;
-    clearFeedback();
-    try {
-      await apiJson(`/api/history/${scanId}`, { method: "DELETE" });
-      await Promise.all([loadHistoryTable(), loadOverview()]);
-    } catch (err) {
-      showError(err.message);
-    }
+  // ------------------------------------------------------------------------
+  // 3D Showcase Carousel
+  // ------------------------------------------------------------------------
+  function updateShowcase(idx) {
+    const cards = Array.from(document.querySelectorAll(".showcase-card"));
+    if (!cards.length) return;
+    state.showcaseIdx = (idx + cards.length) % cards.length;
+    cards.forEach((card, i) => {
+      card.classList.toggle("active", i === state.showcaseIdx);
+    });
+    const activeCard = cards[state.showcaseIdx];
+    const wm = activeCard.getAttribute("data-watermark") || "SCAN";
+    $("showcaseWatermark").textContent = wm;
+    activeCard.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
   }
-});
 
-$("refreshHistoryBtn").addEventListener("click", () => loadHistoryTable());
+  function initShowcase() {
+    const cards = Array.from(document.querySelectorAll(".showcase-card"));
+    cards.forEach((card, i) => {
+      card.addEventListener("click", () => {
+        if (state.showcaseIdx !== i) {
+          updateShowcase(i);
+          return;
+        }
+        const mode = card.getAttribute("data-action-mode");
+        const nav = card.getAttribute("data-action-nav");
+        if (mode) switchView(mode, mode);
+        else if (nav) switchView(nav);
+      });
+    });
 
-$("clearHistoryBtn").addEventListener("click", async () => {
-  const confirmed = await askConfirm(
-    "Clear Scan History",
-    "Delete all saved scan records from instance/history.db? This cannot be undone."
-  );
-  if (!confirmed) return;
-  clearFeedback();
-  try {
-    await apiJson("/api/history", { method: "DELETE" });
+    $("showcasePrevBtn")?.addEventListener("click", () => updateShowcase(state.showcaseIdx - 1));
+    $("showcaseNextBtn")?.addEventListener("click", () => updateShowcase(state.showcaseIdx + 1));
+    updateShowcase(0);
+  }
+
+  // ------------------------------------------------------------------------
+  // Feedback, Loading & Evidence Rendering
+  // ------------------------------------------------------------------------
+  function setLoading(show, text = "Analyzing input...") {
+    $("loadingBar").hidden = !show;
+    $("loadingText").textContent = text;
+  }
+
+  function showError(msg) {
+    const box = $("errorBox");
+    box.textContent = msg;
+    box.hidden = false;
+  }
+
+  function hideError() {
+    $("errorBox").hidden = true;
+  }
+
+  function hideEvidence() {
     $("evidenceWorkspace").hidden = true;
-    await Promise.all([loadHistoryTable(), loadOverview()]);
-  } catch (err) {
-    showError(err.message);
   }
-});
 
-// ---------------------------------------------------------------------------
-// Evidence-Based Result Rendering (Inline Workspace + Detail Modal)
-// ---------------------------------------------------------------------------
+  function renderEvidence(res) {
+    hideError();
+    const cls = riskClass(res.risk_category);
+    const scoreBox = $("evScoreBox");
+    scoreBox.className = `score-pill-box ${cls}`;
+    $("evScoreNum").textContent = res.risk_score ?? 0;
 
-function normalizeIndicators(data) {
-  if (Array.isArray(data.indicators)) return data.indicators;
-  if (data.modules && typeof data.modules === "object") {
-    const list = [];
-    Object.entries(data.modules).forEach(([modKey, modVal]) => {
-      if (modVal && Array.isArray(modVal.reasons)) {
-        modVal.reasons.forEach((reason) => {
-          list.push({
-            name: `${modKey.toUpperCase()} module note`,
-            source: modKey,
-            severity: "low",
-            weight: 0,
-            reason,
-          });
-        });
+    const riskBadge = $("evRiskBadge");
+    riskBadge.className = `risk-badge ${cls}`;
+    riskBadge.textContent = res.risk_category || "LOW RISK";
+
+    $("evModeBadge").textContent = (res.scan_type || "url").toUpperCase();
+
+    const mlBadge = $("evMlBadge");
+    if (res.ml_score !== undefined && res.ml_score !== null) {
+      mlBadge.hidden = false;
+      mlBadge.textContent = `ML: ${res.ml_score}% (${res.ml_label || "n/a"})`;
+    } else {
+      mlBadge.hidden = true;
+    }
+
+    const metaParts = [];
+    if (res.seconds !== undefined) metaParts.push(`${res.seconds}s`);
+    if (res.scanned_at) metaParts.push(res.scanned_at);
+    if (res.scan_id) metaParts.push(`ID #${res.scan_id}`);
+    $("evMetaLine").textContent = metaParts.join(" · ");
+
+    $("evTargetLine").textContent =
+      res.url || res.message_preview || res.filename || "Investigation Result";
+    $("evSummaryLine").textContent = res.explanation || res.summary || "";
+
+    // Indicators
+    const inds = res.indicators || [];
+    $("evIndCount").textContent = inds.length;
+    const indList = $("evIndList");
+    if (!inds.length) {
+      indList.innerHTML = `<div class="ind-card"><div class="ind-reason">No phishing or brand-spoofing indicators triggered.</div></div>`;
+    } else {
+      indList.innerHTML = inds
+        .map(
+          (ind) => `
+          <div class="ind-card">
+            <div class="ind-head">
+              <span class="ind-title">${escapeHtml(ind.name)}</span>
+              <span class="ind-weight">+${escapeHtml(ind.weight ?? 0)} · ${escapeHtml((ind.severity || "low").toUpperCase())}</span>
+            </div>
+            <div class="ind-reason">${escapeHtml(ind.reason)}</div>
+          </div>`
+        )
+        .join("");
+    }
+
+    // Recommendations
+    const recs = res.recommendations || [];
+    $("evRecsList").innerHTML = recs.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
+    $("evMethodNote").textContent = res.scoring_method || "";
+
+    // URL Anatomy
+    const urlBlock = $("evUrlEvidence");
+    if (res.scan_type === "url") {
+      urlBlock.hidden = false;
+      $("evAnatUrl").textContent = res.url || "";
+      $("evAnatProtocol").textContent = (res.protocol || "").toUpperCase();
+      $("evAnatDomain").textContent = res.hostname || res.domain || "";
+      $("evAnatRegDomain").textContent = res.registered_domain || "(None)";
+      $("evAnatSubdomain").textContent = res.subdomain || "(None)";
+      $("evAnatPath").textContent = res.path || "/";
+    } else {
+      urlBlock.hidden = true;
+    }
+
+    // OCR Block
+    const ocrBlock = $("evOcrEvidence");
+    if (res.scan_type === "image") {
+      ocrBlock.hidden = false;
+      $("evOcrText").textContent = res.extracted_text || "(No readable text detected)";
+      $("evOcrLimitation").textContent = res.limitations || "";
+    } else {
+      ocrBlock.hidden = true;
+    }
+
+    // Extracted URLs
+    const extBlock = $("evExtractedUrls");
+    const extUrls = res.url_results || [];
+    if (extUrls.length) {
+      extBlock.hidden = false;
+      $("evExtCount").textContent = extUrls.length;
+      $("evExtList").innerHTML = extUrls
+        .map((u) => {
+          const uc = riskClass(u.risk_category);
+          return `
+            <div class="ext-card">
+              <div class="ind-head">
+                <span class="mono" style="word-break:break-all;">${escapeHtml(u.url)}</span>
+                <span class="risk-badge ${uc}">${escapeHtml(u.risk_category)} (${u.risk_score})</span>
+              </div>
+              <div class="ind-reason">${escapeHtml(u.explanation)}</div>
+            </div>`;
+        })
+        .join("");
+    } else {
+      extBlock.hidden = true;
+    }
+
+    $("evidenceWorkspace").hidden = false;
+    $("evidenceWorkspace").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  // ------------------------------------------------------------------------
+  // API Actions
+  // ------------------------------------------------------------------------
+  async function handleUrlScan(e) {
+    e.preventDefault();
+    const url = $("urlInput").value.trim();
+    if (!url) return showError("Please enter a URL to analyze.");
+
+    hideError();
+    hideEvidence();
+    setLoading(true, "Running ML + static URL heuristics...");
+    try {
+      const resp = await fetch("/api/analyze-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.valid) {
+        return showError(data.error || data.message || "URL analysis failed.");
       }
-    });
-    return list;
+      renderEvidence(data);
+      refreshDashboard();
+    } catch (_err) {
+      showError("Network error while contacting the URL analysis API.");
+    } finally {
+      setLoading(false);
+    }
   }
-  return [];
-}
 
-function buildEvidenceMarkup(data) {
-  const score = data.risk_score == null ? "N/A" : data.risk_score;
-  const category = data.risk_category || data.verdict || "LOW RISK";
-  const catCls = categoryClass(category);
-  const scanType = (data.scan_type || "url").toUpperCase();
+  async function handleBatchScan(e) {
+    e.preventDefault();
+    const lines = $("batchInput")
+      .value.split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!lines.length) return showError("Please enter at least one URL (one per line).");
 
-  const meta = [];
-  if (data.scanned_at) meta.push(data.scanned_at);
-  else if (data.created) meta.push(formatTimestamp(data.created));
-  if (data.seconds != null) meta.push(`${data.seconds}s`);
-  if (data.scan_id != null) meta.push(`#${data.scan_id}`);
-
-  let targetTitle = "Investigation Result";
-  if (scanType === "URL") targetTitle = data.url || "URL Analysis";
-  else if (scanType === "MESSAGE") targetTitle = `Message Analysis (${data.character_count ?? 0} chars)`;
-  else if (scanType === "IMAGE") targetTitle = `Screenshot OCR: ${data.filename || "Uploaded Image"}`;
-
-  const explanation = data.explanation || data.summary || data.note || "";
-  const indicators = normalizeIndicators(data);
-
-  const indHtml = indicators.length
-    ? indicators
-        .map((ind) => {
-          const sev = ind.severity === "high" ? "sev-high" : ind.severity === "medium" ? "sev-medium" : "";
-          const src = ind.source ? ` · ${esc(ind.source)}` : "";
+    hideError();
+    hideEvidence();
+    setLoading(true, `Scanning ${lines.length} URL(s) in batch...`);
+    try {
+      const resp = await fetch("/api/analyze-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: lines }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.valid) {
+        return showError(data.error || "Batch scan failed.");
+      }
+      $("batchResultsWrap").hidden = false;
+      $("batchCount").textContent = data.count;
+      $("batchTableBody").innerHTML = (data.results || [])
+        .map((r) => {
+          if (!r.valid) {
+            return `<tr><td class="mono">${escapeHtml(r.url || "Invalid")}</td><td colspan="4">${escapeHtml(r.message)}</td></tr>`;
+          }
+          const cls = riskClass(r.risk_category);
           return `
-            <div class="indicator-row ${sev}">
-              <div class="indicator-top">
-                <span class="indicator-name">${esc(ind.name)}${src}</span>
-                <span class="indicator-pts">+${esc(ind.weight ?? 0)} pts</span>
-              </div>
-              <div class="indicator-reason">${esc(ind.reason)}</div>
-            </div>
-          `;
+            <tr>
+              <td class="mono" style="max-width:300px;word-break:break-all;">${escapeHtml(r.url)}</td>
+              <td><span class="risk-badge ${cls}">${escapeHtml(r.risk_category)}</span></td>
+              <td class="mono"><strong>${r.risk_score}</strong>/100</td>
+              <td class="mono">${r.ml_score != null ? r.ml_score + "%" : "—"}</td>
+              <td>${r.indicators_count}</td>
+            </tr>`;
         })
-        .join("")
-    : `<div class="indicator-row"><div class="indicator-name">No phishing indicators triggered</div><div class="indicator-reason">No structural, social-engineering, or brand-spoofing patterns matched.</div></div>`;
-
-  const recs = Array.isArray(data.recommendations) && data.recommendations.length
-    ? data.recommendations
-    : ["Verify links and requests through official channels before sharing credentials."];
-  const recsHtml = recs.map((r) => `<li>${esc(r)}</li>`).join("");
-  const methodNote = data.disclaimer || data.scoring_method || "Rule-based heuristic assessment (not machine learning).";
-
-  let urlAnatomyHtml = "";
-  if (data.domain) {
-    urlAnatomyHtml = `
-      <div class="evidence-subblock">
-        <div class="section-label">Evidence · Parsed URL Anatomy</div>
-        <div class="kv-grid">
-          <div class="kv-cell"><span>Target URL</span><strong>${esc(data.url || "-")}</strong></div>
-          <div class="kv-cell"><span>Protocol</span><strong>${esc((data.protocol || "-").toUpperCase())}</strong></div>
-          <div class="kv-cell"><span>Hostname</span><strong>${esc(data.domain || "-")}</strong></div>
-          <div class="kv-cell"><span>Registered Domain</span><strong>${esc(data.registered_domain || "-")}</strong></div>
-          <div class="kv-cell"><span>Subdomain</span><strong>${esc(data.subdomain || "(None)")}</strong></div>
-          <div class="kv-cell"><span>Path</span><strong>${esc(data.path || "/")}</strong></div>
-        </div>
-      </div>
-    `;
+        .join("");
+      refreshDashboard();
+    } catch (_err) {
+      showError("Network error while running batch scan.");
+    } finally {
+      setLoading(false);
+    }
   }
 
-  let ocrHtml = "";
-  if (scanType === "IMAGE") {
-    ocrHtml = `
-      <div class="evidence-subblock">
-        <div class="section-label">Evidence · OCR Extracted Text</div>
-        <pre class="ocr-box">${esc(data.extracted_text ? data.extracted_text : "(No readable text detected by OCR.)")}</pre>
-        ${data.limitations ? `<p class="note-muted">${esc(data.limitations)}</p>` : ""}
-      </div>
-    `;
+  async function handleMessageScan(e) {
+    e.preventDefault();
+    const message = $("messageInput").value.trim();
+    if (!message) return showError("Please paste a message or text snippet to analyze.");
+
+    hideError();
+    hideEvidence();
+    setLoading(true, "Running NLP ML + social-engineering checks...");
+    try {
+      const resp = await fetch("/api/analyze-message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.valid) {
+        return showError(data.error || data.message || "Message analysis failed.");
+      }
+      renderEvidence(data);
+      refreshDashboard();
+    } catch (_err) {
+      showError("Network error while contacting the message analysis API.");
+    } finally {
+      setLoading(false);
+    }
   }
 
-  let extUrlsHtml = "";
-  const extUrls = Array.isArray(data.url_results) ? data.url_results : [];
-  if (extUrls.length > 0) {
-    const itemsHtml = extUrls
-      .map((u) => {
-        const uCls = categoryClass(u.risk_category);
-        const findings = (u.indicators || []).slice(0, 3).map((i) => i.name).join(", ") || "No structural warnings";
-        return `
-          <div class="extracted-row">
-            <div class="extracted-head">
-              <strong class="mono">${esc(u.url)}</strong>
-              <span class="risk-badge ${uCls}">${esc(u.risk_category)} (${esc(u.risk_score)}/100)</span>
-            </div>
-            <div class="panel-sub">Domain: <code>${esc(u.registered_domain || u.domain)}</code> · Findings: ${esc(findings)}</div>
-          </div>
-        `;
-      })
-      .join("");
-    extUrlsHtml = `
-      <div class="evidence-subblock">
-        <div class="section-label">Extracted Links &amp; URL Analysis (${extUrls.length})</div>
-        <div class="extracted-stack">${itemsHtml}</div>
-      </div>
-    `;
+  async function handleImageScan(e) {
+    e.preventDefault();
+    if (!state.selectedFile) return showError("Please select or drop a screenshot image first.");
+
+    hideError();
+    hideEvidence();
+    setLoading(true, "Preprocessing image with OpenCV & extracting OCR text...");
+    try {
+      const fd = new FormData();
+      fd.append("image", state.selectedFile);
+      const resp = await fetch("/api/analyze-image", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok || !data.valid) {
+        return showError(data.error || data.message || "Image OCR analysis failed.");
+      }
+      renderEvidence(data);
+      refreshDashboard();
+    } catch (_err) {
+      showError("Network error while uploading image for OCR.");
+    } finally {
+      setLoading(false);
+    }
   }
 
-  return `
-    <div class="evidence-header ${catCls}">
-      <div class="evidence-score-group">
-        <div class="score-pill-box ${catCls}">
-          <span class="score-big">${esc(score)}</span>
-          <span class="score-sub">/ 100</span>
-        </div>
-        <div>
-          <div class="badge-row">
-            <span class="risk-badge ${catCls}">${esc(category)}</span>
-            <span class="mode-badge">${esc(scanType)}</span>
-            <span class="meta-line">${esc(meta.join(" · "))}</span>
-          </div>
-          <div class="target-line">${esc(targetTitle)}</div>
-          <div class="summary-line">${esc(explanation)}</div>
-        </div>
-      </div>
-    </div>
-    <div class="evidence-sections">
-      <div class="evidence-col">
-        <div class="section-label">Detected Indicators (${indicators.length})</div>
-        <div class="indicator-stack">${indHtml}</div>
-      </div>
-      <div class="evidence-col">
-        <div class="section-label">Recommendations</div>
-        <ul class="recs-list">${recsHtml}</ul>
-        <div class="method-note">${esc(methodNote)}</div>
-      </div>
-    </div>
-    ${urlAnatomyHtml}
-    ${ocrHtml}
-    ${extUrlsHtml}
-  `;
-}
+  // ------------------------------------------------------------------------
+  // Dashboard, Health, History & About
+  // ------------------------------------------------------------------------
+  async function refreshDashboard() {
+    try {
+      const [healthRes, histRes] = await Promise.all([
+        fetch("/api/health"),
+        fetch("/api/history?limit=8"),
+      ]);
 
-function showInlineEvidence(data) {
-  const score = data.risk_score == null ? "N/A" : data.risk_score;
-  const category = data.risk_category || data.verdict || "LOW RISK";
-  const catCls = categoryClass(category);
-  const scanType = (data.scan_type || "url").toUpperCase();
+      if (healthRes.ok) {
+        const h = await healthRes.json();
+        const mlOk = Boolean(h.ml_available);
+        $("topbarMlLabel").textContent = mlOk ? "ML + Heuristics Active" : "Heuristics Mode";
+        $("mlUrlDot").className = `dot ${mlOk ? "dot-low" : "dot-med"}`;
+        $("mlUrlStatus").textContent = mlOk ? "Ready (95% Unseen)" : "Unavailable";
+        $("mlMsgDot").className = `dot ${mlOk ? "dot-low" : "dot-med"}`;
+        $("mlMsgStatus").textContent = mlOk ? "Ready (TF-IDF)" : "Unavailable";
 
-  $("evHeader").className = `evidence-header ${catCls}`;
-  $("evScoreBox").className = `score-pill-box ${catCls}`;
-  $("evScoreNum").textContent = score;
-  $("evRiskBadge").className = `risk-badge ${catCls}`;
-  $("evRiskBadge").textContent = category;
-  $("evModeBadge").textContent = scanType;
+        const ocrOk = Boolean(h.ocr_available);
+        $("ocrDot").className = `dot ${ocrOk ? "dot-low" : "dot-med"}`;
+        $("ocrStatusText").textContent = h.ocr_engine || (ocrOk ? "Available" : "Unavailable");
+        $("ocrMissingNotice").hidden = ocrOk;
 
-  const meta = [];
-  if (data.scanned_at) meta.push(data.scanned_at);
-  if (data.seconds != null) meta.push(`${data.seconds}s`);
-  if (data.scan_id != null) meta.push(`#${data.scan_id}`);
-  $("evMetaLine").textContent = meta.join(" · ");
+        $("dbDot").className = `dot ${h.database_ready ? "dot-low" : "dot-high"}`;
+        $("dbStatusText").textContent = h.database_ready ? "Connected (WAL)" : "Error";
+      }
 
-  if (scanType === "URL") $("evTargetLine").textContent = data.url || "URL Analysis";
-  else if (scanType === "MESSAGE") $("evTargetLine").textContent = `Message Analysis (${data.character_count ?? 0} chars)`;
-  else if (scanType === "IMAGE") $("evTargetLine").textContent = `Screenshot OCR: ${data.filename || "Uploaded Image"}`;
-  else $("evTargetLine").textContent = "Investigation Result";
+      if (histRes.ok) {
+        const data = await histRes.json();
+        const s = data.stats || {};
+        const total = s.total_scans || 0;
+        $("statTotal").textContent = total;
+        $("statHigh").textContent = s.high_risk || 0;
+        $("statMedium").textContent = s.medium_risk || 0;
+        $("statLow").textContent = s.low_risk || 0;
+        $("statAvgScore").textContent =
+          s.average_score != null ? `Avg Risk: ${s.average_score}/100` : "Avg Risk: —";
+        $("lastScanTag").textContent = s.last_scan_at ? `Last: ${s.last_scan_at}` : "Last: —";
 
-  $("evSummaryLine").textContent = data.explanation || data.summary || data.note || "";
+        $("legHigh").textContent = s.high_risk || 0;
+        $("legMed").textContent = s.medium_risk || 0;
+        $("legLow").textContent = s.low_risk || 0;
 
-  const indicators = normalizeIndicators(data);
-  $("evIndCount").textContent = indicators.length;
-  $("evIndList").innerHTML = indicators.length
-    ? indicators
-        .map((ind) => {
-          const sev = ind.severity === "high" ? "sev-high" : ind.severity === "medium" ? "sev-medium" : "";
-          const src = ind.source ? ` · ${esc(ind.source)}` : "";
+        if (total > 0) {
+          $("distHigh").style.width = `${((s.high_risk || 0) / total) * 100}%`;
+          $("distMed").style.width = `${((s.medium_risk || 0) / total) * 100}%`;
+          $("distLow").style.width = `${((s.low_risk || 0) / total) * 100}%`;
+        } else {
+          $("distHigh").style.width = "0%";
+          $("distMed").style.width = "0%";
+          $("distLow").style.width = "0%";
+        }
+
+        const items = data.items || [];
+        $("recentEmpty").hidden = items.length > 0;
+        $("recentTableBody").innerHTML = items
+          .map((item) => {
+            const cls = riskClass(item.risk_category);
+            return `
+              <tr>
+                <td class="mono">${escapeHtml((item.created || "").slice(0, 16))}</td>
+                <td><span class="mode-badge">${escapeHtml(item.scan_type)}</span></td>
+                <td><span class="risk-badge ${cls}">${escapeHtml(item.risk_category)}</span></td>
+                <td class="mono">${item.score ?? 0} ${item.ml_score != null ? `<small style="color:var(--accent)">(${item.ml_score}%)</small>` : ""}</td>
+                <td style="max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.target_preview)}</td>
+                <td><button type="button" class="btn btn-secondary btn-sm" onclick="window.__pgViewScan(${item.id})">Inspect</button></td>
+              </tr>`;
+          })
+          .join("");
+      }
+    } catch (_e) {}
+  }
+
+  async function loadHistory() {
+    const q = $("historySearchInput")?.value.trim() || "";
+    const type = $("historyTypeFilter")?.value || "";
+    const risk = $("historyRiskFilter")?.value || "";
+
+    const params = new URLSearchParams({ limit: "100" });
+    if (q) params.set("q", q);
+    if (type) params.set("type", type);
+    if (risk) params.set("risk", risk);
+
+    try {
+      const resp = await fetch(`/api/history?${params.toString()}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const items = data.items || [];
+      $("historyEmpty").hidden = items.length > 0;
+      $("historyTableBody").innerHTML = items
+        .map((item) => {
+          const cls = riskClass(item.risk_category);
           return `
-            <div class="indicator-row ${sev}">
-              <div class="indicator-top">
-                <span class="indicator-name">${esc(ind.name)}${src}</span>
-                <span class="indicator-pts">+${esc(ind.weight ?? 0)} pts</span>
-              </div>
-              <div class="indicator-reason">${esc(ind.reason)}</div>
-            </div>
-          `;
+            <tr>
+              <td class="mono">#${item.id}</td>
+              <td class="mono">${escapeHtml(item.created || "")}</td>
+              <td><span class="mode-badge">${escapeHtml(item.scan_type)}</span></td>
+              <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(item.target_preview)}</td>
+              <td class="mono"><strong>${item.score ?? 0}</strong>/100</td>
+              <td class="mono">${item.ml_score != null ? item.ml_score + "%" : "—"}</td>
+              <td><span class="risk-badge ${cls}">${escapeHtml(item.risk_category)}</span></td>
+              <td style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="window.__pgViewScan(${item.id})">View</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="window.__pgDeleteScan(${item.id})">Delete</button>
+              </td>
+            </tr>`;
         })
-        .join("")
-    : `<div class="indicator-row"><div class="indicator-name">No phishing indicators triggered</div><div class="indicator-reason">No structural, social-engineering, or brand-spoofing patterns matched.</div></div>`;
-
-  const recs = Array.isArray(data.recommendations) && data.recommendations.length
-    ? data.recommendations
-    : ["Verify links and requests independently through official channels."];
-  $("evRecsList").innerHTML = recs.map((r) => `<li>${esc(r)}</li>`).join("");
-  $("evMethodNote").textContent =
-    data.disclaimer || data.scoring_method || "Rule-based heuristic assessment (not machine learning).";
-
-  if (data.domain) {
-    $("evUrlEvidence").hidden = false;
-    $("evAnatUrl").textContent = data.url || "-";
-    $("evAnatProtocol").textContent = (data.protocol || "-").toUpperCase();
-    $("evAnatDomain").textContent = data.domain || "-";
-    $("evAnatRegDomain").textContent = data.registered_domain || "-";
-    $("evAnatSubdomain").textContent = data.subdomain || "(None)";
-    $("evAnatPath").textContent = data.path || "/";
-  } else {
-    $("evUrlEvidence").hidden = true;
+        .join("");
+    } catch (_e) {}
   }
 
-  if (scanType === "IMAGE") {
-    $("evOcrEvidence").hidden = false;
-    $("evOcrText").textContent = data.extracted_text ? data.extracted_text : "(No readable text detected by OCR.)";
-    $("evOcrLimitation").textContent = data.limitations || "";
-  } else {
-    $("evOcrEvidence").hidden = true;
-  }
-
-  const extUrls = Array.isArray(data.url_results) ? data.url_results : [];
-  if (extUrls.length > 0) {
-    $("evExtractedUrls").hidden = false;
-    $("evExtCount").textContent = extUrls.length;
-    $("evExtList").innerHTML = extUrls
-      .map((u) => {
-        const uCls = categoryClass(u.risk_category);
-        const findings = (u.indicators || []).slice(0, 3).map((i) => i.name).join(", ") || "No structural warnings";
-        return `
-          <div class="extracted-row">
-            <div class="extracted-head">
-              <strong class="mono">${esc(u.url)}</strong>
-              <span class="risk-badge ${uCls}">${esc(u.risk_category)} (${esc(u.risk_score)}/100)</span>
+  async function loadAboutInfo() {
+    try {
+      const [brandsRes, modelRes] = await Promise.all([
+        fetch("/api/brands"),
+        fetch("/api/model-info"),
+      ]);
+      if (brandsRes.ok) {
+        const b = await brandsRes.json();
+        $("aboutBrandCount").textContent = b.count || 0;
+        $("aboutBrandsList").innerHTML = (b.brands || [])
+          .map((br) => `<span class="brand-tag">${escapeHtml(br.display_name)}</span>`)
+          .join("");
+      }
+      if (modelRes.ok) {
+        const m = await modelRes.json();
+        if (!m.ml_available) {
+          $("aboutModelInfo").innerHTML = `<div class="model-card">ML models disabled (${escapeHtml(m.reason || "unavailable")}).</div>`;
+        } else {
+          $("aboutModelInfo").innerHTML = `
+            <div class="model-card">
+              <div class="ind-head"><span class="ind-title">URL Phishing Classifier</span><span class="ml-badge">${m.url_model?.n_estimators || 200} Trees</span></div>
+              <div class="ind-reason">${escapeHtml(m.url_model?.model_type)} · ${m.url_model?.feature_count} features · Trained: ${m.url_model?.model_trained ? "Yes" : "No"}</div>
             </div>
-            <div class="panel-sub">Domain: <code>${esc(u.registered_domain || u.domain)}</code> · Findings: ${esc(findings)}</div>
-          </div>
-        `;
-      })
-      .join("");
-  } else {
-    $("evExtractedUrls").hidden = true;
+            <div class="model-card">
+              <div class="ind-head"><span class="ind-title">Message NLP Classifier</span><span class="ml-badge">${m.message_model?.max_features || 3000} Features</span></div>
+              <div class="ind-reason">${escapeHtml(m.message_model?.model_type)} · Trained: ${m.message_model?.model_trained ? "Yes" : "No"}</div>
+            </div>`;
+        }
+      }
+    } catch (_e) {}
   }
 
-  $("evidenceWorkspace").hidden = false;
-  $("evidenceWorkspace").scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
-
-function openDetailModal(data) {
-  $("detailModalTitle").textContent = data.scan_id ? `Saved Investigation #${data.scan_id}` : "Saved Investigation";
-  $("detailModalBody").innerHTML = `<div class="evidence-panel" style="margin-bottom:0">${buildEvidenceMarkup(data)}</div>`;
-  $("detailModal").hidden = false;
-}
-
-// ---------------------------------------------------------------------------
-// 1. URL Scanner Form
-// ---------------------------------------------------------------------------
-
-$("urlForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  clearFeedback();
-  const url = $("urlInput").value.trim();
-  if (!url) {
-    showError("Please enter a URL to analyze.");
-    return;
-  }
-
-  $("urlSubmitBtn").disabled = true;
-  showLoading(true, "Inspecting URL syntax and brand spoofing rules...");
-  try {
-    const data = await apiJson("/api/analyze-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-    showInlineEvidence(data);
-    loadOverview();
-  } catch (err) {
-    showError(err.message);
-  } finally {
-    $("urlSubmitBtn").disabled = false;
-    showLoading(false);
-  }
-});
-
-$("urlClearBtn").addEventListener("click", () => {
-  $("urlInput").value = "";
-  clearFeedback();
-  $("evidenceWorkspace").hidden = true;
-  $("urlInput").focus();
-});
-
-document.querySelectorAll(".url-sample").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $("urlInput").value = btn.dataset.url || "";
-    $("urlForm").dispatchEvent(new Event("submit"));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 2. Message Scanner Form
-// ---------------------------------------------------------------------------
-
-$("messageForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  clearFeedback();
-  const message = $("messageInput").value.trim();
-  if (!message) {
-    showError("Please paste a message or text snippet to analyze.");
-    return;
-  }
-
-  $("messageSubmitBtn").disabled = true;
-  showLoading(true, "Analyzing social-engineering indicators and embedded URLs...");
-  try {
-    const data = await apiJson("/api/analyze-message", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
-    });
-    showInlineEvidence(data);
-    loadOverview();
-  } catch (err) {
-    showError(err.message);
-  } finally {
-    $("messageSubmitBtn").disabled = false;
-    showLoading(false);
-  }
-});
-
-$("messageClearBtn").addEventListener("click", () => {
-  $("messageInput").value = "";
-  clearFeedback();
-  $("evidenceWorkspace").hidden = true;
-  $("messageInput").focus();
-});
-
-document.querySelectorAll(".msg-sample").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $("messageInput").value = btn.dataset.msg || "";
-    $("messageForm").dispatchEvent(new Event("submit"));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// 3. Image / OCR Scanner Form
-// ---------------------------------------------------------------------------
-
-const imageInput = $("imageInput");
-const dropzone = $("imageDropzone");
-let selectedFile = null;
-
-function setSelectedImage(file) {
-  selectedFile = file || null;
-  if (!selectedFile) {
-    $("dropzoneIdle").hidden = false;
-    $("imagePreviewWrap").hidden = true;
-    $("imagePreviewImg").removeAttribute("src");
-    return;
-  }
-  $("dropzoneIdle").hidden = true;
-  $("imagePreviewWrap").hidden = false;
-  $("imageFileName").textContent = selectedFile.name;
-  $("imageFileSize").textContent = `${(selectedFile.size / 1024).toFixed(1)} KB`;
-
-  const reader = new FileReader();
-  reader.onload = (ev) => {
-    $("imagePreviewImg").src = ev.target.result;
+  // ------------------------------------------------------------------------
+  // Modals & History Row Actions
+  // ------------------------------------------------------------------------
+  window.__pgViewScan = async function (scanId) {
+    try {
+      const resp = await fetch(`/api/history/${scanId}`);
+      if (!resp.ok) return;
+      const item = await resp.json();
+      const cls = riskClass(item.risk_category);
+      $("detailModalBody").innerHTML = `
+        <div class="badge-row" style="margin-bottom:10px;">
+          <span class="risk-badge ${cls}">${escapeHtml(item.risk_category)} (${item.risk_score ?? item.score ?? 0}/100)</span>
+          <span class="mode-badge">${escapeHtml(item.scan_type)}</span>
+          ${item.ml_score != null ? `<span class="ml-badge">ML: ${item.ml_score}%</span>` : ""}
+        </div>
+        <p style="font-weight:700;word-break:break-all;margin-bottom:8px;">${escapeHtml(item.url || item.message_preview || item.filename || "")}</p>
+        <p style="color:var(--text-secondary);margin-bottom:14px;">${escapeHtml(item.explanation || item.summary || "")}</p>
+        <div class="section-label">Indicators (${(item.indicators || []).length})</div>
+        <div class="indicator-stack">
+          ${(item.indicators || []).map((i) => `<div class="ind-card"><div class="ind-head"><span class="ind-title">${escapeHtml(i.name)}</span><span class="ind-weight">+${i.weight}</span></div><div class="ind-reason">${escapeHtml(i.reason)}</div></div>`).join("") || "<div class='ind-card'>None</div>"}
+        </div>`;
+      $("detailModal").hidden = false;
+    } catch (_e) {}
   };
-  reader.readAsDataURL(selectedFile);
-}
 
-imageInput.addEventListener("change", () => {
-  if (imageInput.files && imageInput.files[0]) {
-    setSelectedImage(imageInput.files[0]);
-  }
-});
-
-["dragover", "dragenter"].forEach((evt) => {
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
-    dropzone.classList.add("dragover");
-  });
-});
-
-["dragleave", "drop"].forEach((evt) => {
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
-    dropzone.classList.remove("dragover");
-  });
-});
-
-dropzone.addEventListener("drop", (e) => {
-  if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-    setSelectedImage(e.dataTransfer.files[0]);
-  }
-});
-
-$("imageClearBtn").addEventListener("click", () => {
-  imageInput.value = "";
-  setSelectedImage(null);
-  clearFeedback();
-  $("evidenceWorkspace").hidden = true;
-});
-
-$("imageForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  clearFeedback();
-  if (!selectedFile) {
-    showError("Please upload an image or screenshot first.");
-    return;
-  }
-
-  const fd = new FormData();
-  fd.append("image", selectedFile);
-
-  $("imageSubmitBtn").disabled = true;
-  showLoading(true, "Preprocessing image with OpenCV and running Tesseract OCR...");
-  try {
-    const data = await apiJson("/api/analyze-image", {
-      method: "POST",
-      body: fd,
+  window.__pgDeleteScan = function (scanId) {
+    openConfirm(`Delete scan record #${scanId}?`, async () => {
+      await fetch(`/api/history/${scanId}`, { method: "DELETE" });
+      loadHistory();
+      refreshDashboard();
     });
-    showInlineEvidence(data);
-    loadOverview();
-  } catch (err) {
-    showError(err.message);
-  } finally {
-    $("imageSubmitBtn").disabled = false;
-    showLoading(false);
+  };
+
+  function openConfirm(message, onConfirm) {
+    state.confirmCallback = onConfirm;
+    $("confirmModalMessage").textContent = message;
+    $("confirmModal").hidden = false;
   }
-});
 
-// ---------------------------------------------------------------------------
-// About Configured Brands
-// ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------------
+  // Event Wiring
+  // ------------------------------------------------------------------------
+  function initEvents() {
+    document.querySelectorAll(".nav-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        switchView(btn.getAttribute("data-nav"), btn.getAttribute("data-mode"));
+      });
+    });
 
-async function loadAboutBrands() {
-  const container = $("aboutBrandsList");
-  if (container.dataset.loaded === "1") return;
-  try {
-    const data = await apiJson("/api/brands");
-    const brands = data.brands || [];
-    container.innerHTML = brands
-      .map(
-        (b) =>
-          `<span class="brand-tag"><strong>${esc(b.display_name)}</strong> (${esc((b.official_domains || []).slice(0, 2).join(", "))})</span>`
-      )
-      .join("");
-    container.dataset.loaded = "1";
-  } catch (_err) {
-    container.textContent = "Unable to load brands.json.";
+    document.querySelectorAll(".mode-tab").forEach((tab) => {
+      tab.addEventListener("click", () => switchMode(tab.getAttribute("data-mode")));
+    });
+
+    $("topbarInvestigateBtn")?.addEventListener("click", () => switchView("investigation", "url"));
+    $("overviewNewBtn")?.addEventListener("click", () => switchView("investigation", "url"));
+    $("overviewHistoryBtn")?.addEventListener("click", () => switchView("history"));
+
+    $("collapseSidebarBtn")?.addEventListener("click", () => {
+      $("sidebar").classList.toggle("collapsed");
+    });
+
+    $("mobileMenuBtn")?.addEventListener("click", () => {
+      $("sidebar").classList.add("mobile-open");
+      $("sidebarBackdrop").classList.add("active");
+    });
+
+    $("sidebarBackdrop")?.addEventListener("click", () => {
+      $("sidebar").classList.remove("mobile-open");
+      $("sidebarBackdrop").classList.remove("active");
+    });
+
+    // Settings & Modals
+    $("openSettingsBtn")?.addEventListener("click", () => ($("settingsModal").hidden = false));
+    $("topbarSettingsBtn")?.addEventListener("click", () => ($("settingsModal").hidden = false));
+    $("closeSettingsBtn")?.addEventListener("click", () => ($("settingsModal").hidden = true));
+    $("doneSettingsBtn")?.addEventListener("click", () => ($("settingsModal").hidden = true));
+    $("closeDetailBtn")?.addEventListener("click", () => ($("detailModal").hidden = true));
+    $("closeEvidenceBtn")?.addEventListener("click", hideEvidence);
+
+    $("confirmCancelBtn")?.addEventListener("click", () => {
+      $("confirmModal").hidden = true;
+      state.confirmCallback = null;
+    });
+    $("confirmOkBtn")?.addEventListener("click", async () => {
+      $("confirmModal").hidden = true;
+      if (state.confirmCallback) await state.confirmCallback();
+      state.confirmCallback = null;
+    });
+
+    // Forms
+    $("urlForm")?.addEventListener("submit", handleUrlScan);
+    $("urlClearBtn")?.addEventListener("click", () => {
+      $("urlInput").value = "";
+      hideError();
+      hideEvidence();
+    });
+
+    $("batchForm")?.addEventListener("submit", handleBatchScan);
+    $("batchClearBtn")?.addEventListener("click", () => {
+      $("batchInput").value = "";
+      $("batchResultsWrap").hidden = true;
+      hideError();
+    });
+
+    $("messageForm")?.addEventListener("submit", handleMessageScan);
+    $("messageClearBtn")?.addEventListener("click", () => {
+      $("messageInput").value = "";
+      hideError();
+      hideEvidence();
+    });
+
+    // Quick sample buttons
+    document.querySelectorAll(".url-sample").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("urlInput").value = btn.getAttribute("data-url") || "";
+      });
+    });
+    document.querySelectorAll(".msg-sample").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("messageInput").value = btn.getAttribute("data-msg") || "";
+      });
+    });
+
+    // Image upload & drag-drop
+    const imageInput = $("imageInput");
+    const dropzone = $("imageDropzone");
+    function setSelectedFile(file) {
+      if (!file) return;
+      state.selectedFile = file;
+      $("imageFileName").textContent = file.name;
+      $("imageFileSize").textContent = formatBytes(file.size);
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        $("imagePreviewImg").src = ev.target.result;
+        $("dropzoneIdle").hidden = true;
+        $("imagePreviewWrap").hidden = false;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    imageInput?.addEventListener("change", () => setSelectedFile(imageInput.files[0]));
+    dropzone?.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone?.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone?.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files[0]) setSelectedFile(e.dataTransfer.files[0]);
+    });
+
+    $("imageForm")?.addEventListener("submit", handleImageScan);
+    $("imageClearBtn")?.addEventListener("click", () => {
+      state.selectedFile = null;
+      imageInput.value = "";
+      $("dropzoneIdle").hidden = false;
+      $("imagePreviewWrap").hidden = true;
+      hideError();
+      hideEvidence();
+    });
+
+    // History filters & clear
+    $("refreshHistoryBtn")?.addEventListener("click", loadHistory);
+    $("historyTypeFilter")?.addEventListener("change", loadHistory);
+    $("historyRiskFilter")?.addEventListener("change", loadHistory);
+    $("historySearchInput")?.addEventListener("input", () => {
+      clearTimeout(state.historyTimer);
+      state.historyTimer = setTimeout(loadHistory, 220);
+    });
+
+    $("clearHistoryBtn")?.addEventListener("click", () => {
+      openConfirm("Clear all saved scan history from SQLite?", async () => {
+        await fetch("/api/history", { method: "DELETE" });
+        loadHistory();
+        refreshDashboard();
+      });
+    });
   }
-}
 
-// ---------------------------------------------------------------------------
-// Initial Boot
-// ---------------------------------------------------------------------------
-
-applyTheme(getSavedTheme());
-loadHealth();
-loadOverview();
+  // ------------------------------------------------------------------------
+  // Bootstrap
+  // ------------------------------------------------------------------------
+  document.addEventListener("DOMContentLoaded", () => {
+    initTheme();
+    initEvents();
+    initShowcase();
+    refreshDashboard();
+  });
+})();

@@ -21,6 +21,13 @@ from modules.brand_detection import detect_brands_in_text
 from modules.risk_scoring import assess_risk
 from modules.url_analysis import analyze_url
 
+try:
+    from modules.ml_model import get_message_ml_score as _get_message_ml_score
+    _MSG_ML_ENABLED = True
+except ImportError:
+    _MSG_ML_ENABLED = False
+    def _get_message_ml_score(_text): return {"ml_available": False}
+
 MAX_MESSAGE_LENGTH = 20000
 MAX_URLS_TO_ANALYZE = 10
 
@@ -40,10 +47,14 @@ MESSAGE_PATTERN_RULES = [
             r"\burgent(?:ly)?\b",
             r"\bimmediately\b",
             r"\bact\s+now\b",
-            r"\bwithin\s+\d+\s*(?:hours?|hrs?|minutes?|mins?)\b",
-            r"\b(?:expires?|expiring)\s+(?:today|soon|tonight)\b",
-            r"\b(?:final|last)\s+(?:warning|notice|reminder)\b",
+            r"\bwithin\s+\d+\s*(?:hours?|hrs?|minutes?|mins?|days?)\b",
+            r"\b(?:expires?|expiring)\s+(?:today|soon|tonight|in\s+\d+)\b",
+            r"\b(?:final|last)\s+(?:warning|notice|reminder|chance)\b",
             r"\binstant\s+action\b",
+            r"\bdeadline\s+(?:is|approaching)\b",
+            r"\bdo\s+not\s+ignore\s+this\b",
+            r"\btime[- ]sensitive\b",
+            r"\bmust\s+(?:act|respond|verify|update)\s+(?:now|immediately|urgently|today)\b",
         ],
         "reason": "The message pressures the recipient to act quickly, a classic social-engineering tactic to prevent careful verification.",
     },
@@ -53,11 +64,14 @@ MESSAGE_PATTERN_RULES = [
         "severity": "high",
         "weight": 25,
         "patterns": [
-            r"\baccount\s+(?:has\s+been\s+|will\s+be\s+|is\s+)?(?:suspended|blocked|locked|deactivated|frozen|restricted|terminated|closed)\b",
+            r"\baccount\s+(?:has\s+been\s+|will\s+be\s+|is\s+)?(?:suspended|blocked|locked|deactivated|frozen|restricted|terminated|closed|disabled)\b",
             r"\bsuspend(?:ed)?\s+(?:your\s+)?account\b",
-            r"\bunauthorized\s+(?:login|access|activity|transaction)\b",
-            r"\bservice\s+will\s+be\s+(?:disconnected|stopped|suspended)\b",
+            r"\bunauthorized\s+(?:login|access|activity|transaction|attempt)\b",
+            r"\bservice\s+will\s+be\s+(?:disconnected|stopped|suspended|terminated)\b",
             r"\blegal\s+action\b",
+            r"\baccount\s+(?:breach|compromised|hacked)\b",
+            r"\bsuspicious\s+(?:activity|login|access|transaction)\s+(?:detected|found)\b",
+            r"\byour\s+(?:card|debit|credit)\s+(?:has\s+been\s+)?(?:blocked|suspended|frozen)\b",
         ],
         "reason": "The message threatens account suspension, unauthorized access, or service disruption to trigger panic.",
     },
@@ -67,9 +81,13 @@ MESSAGE_PATTERN_RULES = [
         "severity": "medium",
         "weight": 15,
         "patterns": [
-            r"\b(?:verify|confirm|re-?activate|update|complete)\s+(?:your\s+)?(?:account|identity|kyc|pan|aadhaar|details|profile)\b",
-            r"\bkyc\s+(?:pending|expired|update|verification|incomplete)\b",
-            r"\bverification\s+required\b",
+            r"\b(?:verify|confirm|re-?activate|update|complete|finish|submit)\s+(?:your\s+)?(?:account|identity|kyc|pan|aadhaar|details|profile|information)\b",
+            r"\bkyc\s+(?:pending|expired|update|verification|incomplete|required|deadline)\b",
+            r"\bverification\s+(?:required|pending|incomplete|failed)\b",
+            r"\bpan\s+(?:card|verification|update|required)\b",
+            r"\baadhaar\s+(?:link|update|verification|required)\b",
+            r"\be-?kyc\b",
+            r"\bidentity\s+(?:verification|confirm|required)\b",
         ],
         "reason": "The message asks the user to verify an account or update KYC/identity details, a frequent pretext for credential harvesting.",
     },
@@ -79,8 +97,10 @@ MESSAGE_PATTERN_RULES = [
         "severity": "high",
         "weight": 30,
         "patterns": [
-            r"\b(?:enter|share|send|provide|confirm|update|submit|verify)\s+(?:your\s+)?(?:password|passcode|pin|atm\s+pin|upi\s+pin|cvv|card\s+number|netbanking\s+password)\b",
+            r"\b(?:enter|share|send|provide|confirm|update|submit|verify|give)\s+(?:your\s+)?(?:password|passcode|pin|atm\s+pin|upi\s+pin|cvv|card\s+number|netbanking\s+password|mpin)\b",
             r"\blogin\s+credentials\b",
+            r"\b(?:debit|credit)\s+card\s+(?:number|details|information)\b",
+            r"\bbank\s+(?:account\s+)?(?:number|details|credentials|password)\b",
         ],
         "reason": "The message requests sensitive credentials such as a password, PIN, or card details.",
     },
@@ -90,8 +110,10 @@ MESSAGE_PATTERN_RULES = [
         "severity": "high",
         "weight": 28,
         "patterns": [
-            r"\b(?:share|send|provide|enter|forward|tell|give)\s+(?:us\s+|me\s+)?(?:the\s+|your\s+)?(?:otp|one[- ]time\s+password|verification\s+code|security\s+code)\b",
+            r"\b(?:share|send|provide|enter|forward|tell|give|type)\s+(?:us\s+|me\s+)?(?:the\s+|your\s+)?(?:otp|one[- ]time\s+password|verification\s+code|security\s+code|authorization\s+code)\b",
             r"\breply\s+with\s+(?:your\s+)?otp\b",
+            r"\benter\s+the\s+otp\s+(?:sent|received|below)\b",
+            r"\bconfirm\s+(?:the\s+)?otp\b",
         ],
         "reason": "The message asks you to enter, send, or share an OTP or verification code.",
     },
@@ -101,10 +123,12 @@ MESSAGE_PATTERN_RULES = [
         "severity": "medium",
         "weight": 20,
         "patterns": [
-            r"\b(?:pay|send|transfer)\s+(?:a\s+)?(?:small\s+|processing\s+|customs\s+|delivery\s+|registration\s+)?fee\b",
-            r"\b(?:claim|collect|receive)\s+(?:your\s+)?refund\b",
-            r"\bpending\s+(?:payment|dues|bill|challan)\b",
-            r"\b(?:electricity|power|gas)\s+(?:bill|connection)\s+(?:overdue|disconnected|cut)\b",
+            r"\b(?:pay|send|transfer)\s+(?:a\s+)?(?:small\s+|processing\s+|customs\s+|delivery\s+|registration\s+|nominal\s+)?fee\b",
+            r"\b(?:claim|collect|receive)\s+(?:your\s+)?(?:refund|cashback|money)\b",
+            r"\bpending\s+(?:payment|dues|bill|challan|balance)\b",
+            r"\b(?:electricity|power|gas|water)\s+(?:bill|connection)\s+(?:overdue|disconnected|cut|pending)\b",
+            r"\bemi\s+(?:pending|overdue|failed|bounced)\b",
+            r"\boutstanding\s+(?:dues|balance|payment)\b",
         ],
         "reason": "The message uses an unexpected fee, overdue bill, or refund claim to lure the victim into paying or entering banking details.",
     },
@@ -116,9 +140,10 @@ MESSAGE_PATTERN_RULES = [
         "patterns": [
             r"\bcongratulations[,!]?\s+you(?:'ve|\s+have)?\s+won\b",
             r"\byou\s+(?:are|have\s+been)\s+selected\s+(?:as\s+)?(?:a\s+)?winner\b",
-            r"\b(?:claim|collect)\s+(?:your\s+)?(?:prize|reward|bonus|cashback|gift|voucher|lottery)\b",
+            r"\b(?:claim|collect)\s+(?:your\s+)?(?:prize|reward|bonus|cashback|gift|voucher|lottery|jackpot)\b",
             r"\blucky\s+draw\b",
-            r"\bfree\s+(?:gift|iphone|reward)\b",
+            r"\bfree\s+(?:gift|iphone|reward|recharge|data)\b",
+            r"\byou\s+(?:have\s+)?(?:won|earned|received)\s+(?:rs\.?\s*)?\d+",
         ],
         "reason": "The message promises an unsolicited prize, cashback, or lottery reward—a common bait for phishing or advance-fee scams.",
     },
@@ -128,11 +153,27 @@ MESSAGE_PATTERN_RULES = [
         "severity": "medium",
         "weight": 18,
         "patterns": [
-            r"\b(?:parcel|package|courier)\s+(?:is\s+)?(?:held|stuck|returned|undelivered)\b",
-            r"\b(?:tax|income\s+tax|customs|police|cyber\s+cell|court)\s+(?:notice|department|warrant|fine|penalty)\b",
-            r"\bavoid\s+(?:penalty|arrest|suspension|legal)\b",
+            r"\b(?:parcel|package|courier|shipment)\s+(?:is\s+)?(?:held|stuck|returned|undelivered|blocked|seized)\b",
+            r"\b(?:tax|income\s+tax|customs|police|cyber\s+cell|court|cbi|enforcement)\s+(?:notice|department|warrant|fine|penalty|raid)\b",
+            r"\bavoid\s+(?:penalty|arrest|suspension|legal|fine)\b",
+            r"\b(?:fir|case)\s+(?:has\s+been\s+|will\s+be\s+)?(?:filed|registered|lodged)\b",
+            r"\bwarrant\s+(?:has\s+been\s+)?(?:issued|filed|generated)\b",
         ],
         "reason": "The message invokes fear or authority figures (delivery, tax, or legal penalties) to coerce immediate compliance.",
+    },
+    {
+        "id": "msg_job_scam",
+        "name": "Fake Job Offer / Work-From-Home Scam",
+        "severity": "low",
+        "weight": 12,
+        "patterns": [
+            r"\bwork\s+from\s+home\s+(?:earn|job|opportunity|income)\b",
+            r"\bearn\s+(?:rs\.?\s*)?\d+\s*(?:per|a)\s*(?:day|week|month|hour)\b",
+            r"\bpart[- ]time\s+(?:job|work|income|opportunity)\b",
+            r"\bno\s+investment\s+required\b",
+            r"\bguaranteed\s+(?:income|salary|earnings|returns)\b",
+        ],
+        "reason": "The message offers suspiciously high earnings with minimal effort—a common advance-fee or data-harvesting scam.",
     },
 ]
 
@@ -146,8 +187,14 @@ def extract_urls_from_text(text: str) -> List[str]:
     if not text:
         return []
 
-    # Normalize defanged links such as hxxp:// or hxxps://
-    cleaned = re.sub(r"\bhxxps?://", lambda m: "https://" if m.group(0).lower().startswith("hxxps") else "http://", text, flags=re.I)
+    # Normalize defanged links (hxxp://) and common OCR colon drops (http// -> http://)
+    cleaned = re.sub(
+        r"\bhxxps?://",
+        lambda m: "https://" if m.group(0).lower().startswith("hxxps") else "http://",
+        text,
+        flags=re.I,
+    )
+    cleaned = re.sub(r"\b(https?)//", r"\1://", cleaned, flags=re.I)
 
     candidates: List[str] = []
 
@@ -276,6 +323,40 @@ def analyze_message(message_text: str) -> dict:
     )
     indicators.extend(brand_info.get("indicators", []))
 
+    # ML NLP classifier (supplementary signal, skipped on defensive bank warnings)
+    ml_meta = {}
+    if _MSG_ML_ENABLED:
+        try:
+            ml_raw = _get_message_ml_score(trimmed)
+            if ml_raw.get("ml_available"):
+                ml_meta = {
+                    "ml_score": ml_raw.get("ml_score"),
+                    "ml_label": ml_raw.get("ml_label"),
+                    "ml_confidence": ml_raw.get("ml_confidence"),
+                    "ml_model": ml_raw.get("ml_model"),
+                }
+                conf = ml_raw.get("ml_confidence") or 0.0
+                if (
+                    ml_raw.get("ml_label") == "phishing"
+                    and conf >= 0.72
+                    and not is_defensive_warning
+                ):
+                    indicators.append({
+                        "id": "ml_message_classifier",
+                        "name": f"ML NLP Classifier: Phishing Pattern ({int(conf * 100)}% confidence)",
+                        "source": "ml_model",
+                        "severity": "high" if conf >= 0.85 else "medium",
+                        "weight": min(25, int(conf * 28)),
+                        "reason": (
+                            f"TF-IDF + LogisticRegression model flagged this message with "
+                            f"{int(conf * 100)}% phishing probability."
+                        ),
+                        "ml_score": ml_raw.get("ml_score"),
+                        "ml_confidence": conf,
+                    })
+        except Exception:
+            pass
+
     # Extra synergy note if multiple social engineering tactics appear together
     extra_ctx = None
     if len(matched_rule_ids) >= 3:
@@ -303,7 +384,8 @@ def analyze_message(message_text: str) -> dict:
         "indicators": risk["indicators"],
         "scoring_method": risk["scoring_method"],
         "disclaimer": (
-            "Message analysis uses multi-pattern heuristic detection and static URL inspection. "
+            "Message analysis uses multi-pattern heuristic detection, ML NLP scoring, and static URL inspection. "
             "It does not classify messages by a single keyword alone and never opens embedded links."
         ),
+        **ml_meta,
     }

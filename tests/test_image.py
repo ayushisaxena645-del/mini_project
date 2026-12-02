@@ -4,16 +4,26 @@ import io
 import os
 from unittest.mock import patch
 
+import pytest
 from PIL import Image, ImageDraw
 from werkzeug.datastructures import FileStorage
 
 from modules import image_analysis
 
 
-def _make_png_bytes(text: str = "Verify SBI account at http://sbi-kyc.xyz/login") -> bytes:
-    img = Image.new("RGB", (600, 140), color="white")
+def _make_png_bytes(text: str = "Verify SBI account at http://sbi-kyc.xyz/login", large: bool = False) -> bytes:
+    from PIL import ImageFont
+
+    img = Image.new("RGB", (1100, 220) if large else (600, 140), color="white")
     draw = ImageDraw.Draw(img)
-    draw.text((20, 50), text, fill="black")
+    if large:
+        try:
+            font = ImageFont.truetype("arial.ttf", 24)
+        except OSError:
+            font = ImageFont.load_default()
+        draw.text((40, 75), text, fill="black", font=font)
+    else:
+        draw.text((20, 50), text, fill="black")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -60,13 +70,33 @@ def test_analyze_image_handles_missing_tesseract_gracefully(tmp_path):
     img_path = tmp_path / "sample.png"
     img_path.write_bytes(_make_png_bytes())
 
-    with patch("modules.image_analysis.find_tesseract_executable", return_value=None):
+    with patch("modules.image_analysis.find_tesseract_executable", return_value=None), patch(
+        "modules.image_analysis._RapidOCRClass", None
+    ):
         res = image_analysis.analyze_image(str(img_path))
 
     assert res["success"] is False
     assert res["ocr_available"] is False
     assert res["error_code"] == "TESSERACT_MISSING"
-    assert "Tesseract OCR" in res["message"]
+    assert "OCR" in res["message"]
+
+
+def test_analyze_screenshot_real_ocr(tmp_path):
+    if not image_analysis.get_ocr_capabilities()["ocr_available"]:
+        pytest.skip("No OCR engine (Tesseract or RapidOCR) installed on this host")
+
+    img_path = tmp_path / "real_phish_shot.png"
+    img_path.write_bytes(
+        _make_png_bytes("URGENT: SBI account suspended.\nUpdate at http://sbi-kyc.xyz/login", large=True)
+    )
+
+    res = image_analysis.analyze_screenshot(str(img_path), original_filename="real_phish_shot.png")
+    assert res["valid"] is True
+    assert res["ocr_available"] is True
+    assert "sbi" in res["extracted_text"].lower()
+    assert "http://sbi-kyc.xyz/login" in res["extracted_urls"]
+    assert res["risk_score"] >= 70
+    assert res["risk_category"] == "HIGH RISK"
 
 
 def test_analyze_screenshot_with_mocked_ocr(tmp_path):
