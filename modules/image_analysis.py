@@ -16,8 +16,10 @@ Honest Limitations:
 - Visual logo detection / image similarity comparison is NOT implemented.
 """
 
+import gc
 import os
 import shutil
+import threading
 from typing import Optional, Tuple
 
 import cv2
@@ -25,6 +27,11 @@ import numpy as np
 import pytesseract
 from PIL import Image, UnidentifiedImageError
 from werkzeug.utils import secure_filename
+
+try:
+    cv2.setNumThreads(1)
+except Exception:
+    pass
 
 from modules.brand_detection import detect_brands_in_text
 from modules.message_analysis import analyze_message, extract_urls_from_text
@@ -37,9 +44,12 @@ except ImportError:
     _RapidOCRClass = None
 
 _RAPID_OCR_INSTANCE = None
+_RAPID_OCR_LOCK = threading.Lock()
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "bmp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_OCR_DIMENSION = 1280
+MIN_OCR_DIMENSION = 8
 
 IMAGE_LIMITATION_NOTE = (
     "OCR Limitation: This module uses OpenCV preprocessing and OCR to inspect visible text "
@@ -79,13 +89,68 @@ def configure_tesseract() -> Tuple[bool, Optional[str]]:
     return False, None
 
 
+def _build_rapid_ocr():
+    """Instantiate RapidOCR with single-threaded, low-memory ONNX Runtime options."""
+    try:
+        import onnxruntime as ort
+        orig_ort_so = ort.SessionOptions
+    except ImportError:
+        ort = None
+        orig_ort_so = None
+
+    try:
+        import rapidocr_onnxruntime.utils as rapid_utils
+        has_utils_so = hasattr(rapid_utils, "SessionOptions")
+        orig_utils_so = getattr(rapid_utils, "SessionOptions", None)
+    except ImportError:
+        rapid_utils = None
+        has_utils_so = False
+        orig_utils_so = None
+
+    if orig_ort_so is not None:
+        def _low_mem_session_options():
+            opts = orig_ort_so()
+            opts.intra_op_num_threads = 1
+            opts.inter_op_num_threads = 1
+            opts.enable_mem_pattern = False
+            opts.enable_cpu_mem_arena = False
+            return opts
+
+        ort.SessionOptions = _low_mem_session_options
+        if rapid_utils is not None and has_utils_so:
+            rapid_utils.SessionOptions = _low_mem_session_options
+
+    try:
+        try:
+            return _RapidOCRClass(
+                use_angle_cls=False,
+                det_model_path=None,
+                det_limit_type="max",
+                det_limit_side_len=736,
+                rec_model_path=None,
+                rec_batch_num=1,
+            )
+        except (TypeError, KeyError):
+            try:
+                return _RapidOCRClass(use_angle_cls=False)
+            except (TypeError, KeyError):
+                return _RapidOCRClass()
+    finally:
+        if ort is not None and orig_ort_so is not None:
+            ort.SessionOptions = orig_ort_so
+        if rapid_utils is not None and has_utils_so and orig_utils_so is not None:
+            rapid_utils.SessionOptions = orig_utils_so
+
+
 def _get_rapid_ocr():
     """Lazily initialize and reuse RapidOCR engine if installed."""
     global _RAPID_OCR_INSTANCE
     if _RapidOCRClass is None:
         return None
     if _RAPID_OCR_INSTANCE is None:
-        _RAPID_OCR_INSTANCE = _RapidOCRClass()
+        with _RAPID_OCR_LOCK:
+            if _RAPID_OCR_INSTANCE is None:
+                _RAPID_OCR_INSTANCE = _build_rapid_ocr()
     return _RAPID_OCR_INSTANCE
 
 
@@ -167,17 +232,28 @@ def _load_image_cv2(image_path: str):
         return None
 
 
-def preprocess_for_ocr(image) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def preprocess_for_ocr(
+    image, include_threshold: bool = True
+) -> Tuple[np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]:
     """
     Preprocess screenshot for OCR:
-    1. Upscale smaller images for crisper character recognition.
-    2. Convert to grayscale.
-    3. Produce an Otsu-thresholded version for high-contrast text extraction.
+    1. Downscale oversized screenshots to cap ONNX/OpenCV peak memory.
+    2. Upscale smaller images for crisper character recognition.
+    3. Optionally convert to grayscale and Otsu-thresholded image (for Tesseract).
     """
     height, width = image.shape[:2]
-    if width < 900:
-        scale = min(2.0, 900.0 / max(1, width))
-        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    max_dim = max(height, width)
+    if max_dim > MAX_OCR_DIMENSION:
+        down_scale = MAX_OCR_DIMENSION / float(max_dim)
+        image = cv2.resize(image, None, fx=down_scale, fy=down_scale, interpolation=cv2.INTER_AREA)
+    elif width < 900 and height >= MIN_OCR_DIMENSION and width >= MIN_OCR_DIMENSION:
+        max_upscale = MAX_OCR_DIMENSION / float(max(1, max_dim))
+        scale = min(2.0, 900.0 / max(1, width), max_upscale)
+        if scale > 1.05:
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+
+    if not include_threshold:
+        return image, None, None
 
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     denoised = cv2.medianBlur(gray, 3)
@@ -185,30 +261,35 @@ def preprocess_for_ocr(image) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     return image, gray, thresh
 
 
-def _run_rapidocr(image_bgr: np.ndarray, gray: np.ndarray) -> str:
-    """Extract text lines using RapidOCR fallback."""
+def _extract_rapidocr_lines(result) -> list:
+    if not result:
+        return []
+    return [str(item[1]).strip() for item in result if len(item) >= 2 and str(item[1]).strip()]
+
+
+def _run_rapidocr(image_bgr: np.ndarray, gray: Optional[np.ndarray] = None) -> str:
+    """Extract text lines using RapidOCR fallback with bounded memory and passes."""
     engine = _get_rapid_ocr()
     if engine is None:
         raise RuntimeError("RapidOCR engine is not installed.")
 
-    lines = []
-    result, _ = engine(image_bgr)
-    if result:
-        lines = [str(item[1]).strip() for item in result if len(item) >= 2 and str(item[1]).strip()]
+    h, w = image_bgr.shape[:2]
+    if h < MIN_OCR_DIMENSION or w < MIN_OCR_DIMENSION:
+        return ""
 
-    if not lines:
-        padded = cv2.copyMakeBorder(image_bgr, 36, 36, 36, 36, cv2.BORDER_CONSTANT, value=(255, 255, 255))
-        result_p, _ = engine(padded)
-        if result_p:
-            lines = [str(item[1]).strip() for item in result_p if len(item) >= 2 and str(item[1]).strip()]
+    try:
+        result, _ = engine(image_bgr)
+        lines = _extract_rapidocr_lines(result)
 
-    if not lines:
-        gray_bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
-        result_g, _ = engine(gray_bgr)
-        if result_g:
-            lines = [str(item[1]).strip() for item in result_g if len(item) >= 2 and str(item[1]).strip()]
+        if not lines and max(h, w) <= 1024:
+            padded = cv2.copyMakeBorder(image_bgr, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+            result_p, _ = engine(padded)
+            lines = _extract_rapidocr_lines(result_p)
+            del padded
 
-    return "\n".join(lines).strip()
+        return "\n".join(lines).strip()
+    finally:
+        gc.collect()
 
 
 def analyze_image(image_path: str) -> dict:
@@ -248,7 +329,18 @@ def analyze_image(image_path: str) -> dict:
             "extracted_text": "",
         }
 
-    scaled_bgr, gray, thresh = preprocess_for_ocr(image)
+    orig_h, orig_w = image.shape[:2]
+    if orig_h < MIN_OCR_DIMENSION or orig_w < MIN_OCR_DIMENSION:
+        return {
+            "success": True,
+            "ocr_available": True,
+            "ocr_engine": caps["ocr_engine"],
+            "message": "Image is too small to contain readable text.",
+            "extracted_text": "",
+            "preprocessing_applied": ["size_guard"],
+        }
+
+    scaled_bgr, gray, thresh = preprocess_for_ocr(image, include_threshold=caps["tesseract_installed"])
 
     if caps["tesseract_installed"]:
         try:

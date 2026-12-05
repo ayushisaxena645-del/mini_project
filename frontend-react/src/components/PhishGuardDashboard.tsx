@@ -296,6 +296,16 @@ export default function PhishGuardDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, histType, histRisk]);
 
+  const parseApiJson = async (res: Response) => {
+    const raw = await res.text();
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
+
   const runUrl = async (targetUrl: string, jumpToUrlView = false) => {
     if (!targetUrl.trim()) return setError("Please enter a URL to scan.");
     setLoading(true);
@@ -307,9 +317,10 @@ export default function PhishGuardDashboard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: targetUrl.trim() }),
       });
-      const d = await r.json();
-      if (!r.ok || !d.valid) setError(d.error || d.message || "Invalid URL.");
-      else {
+      const d = await parseApiJson(r);
+      if (!r.ok || !d?.valid) {
+        setError(d?.error || d?.message || (r.ok ? "Invalid URL." : `Server error (HTTP ${r.status}). Please retry.`));
+      } else {
         setScanResult(d);
         if (jumpToUrlView) {
           setUrlInput(targetUrl.trim());
@@ -337,9 +348,10 @@ export default function PhishGuardDashboard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls }),
       });
-      const d = await r.json();
-      if (!r.ok || !d.valid) setError(d.error || "Batch scan failed.");
-      else {
+      const d = await parseApiJson(r);
+      if (!r.ok || !d?.valid) {
+        setError(d?.error || (r.ok ? "Batch scan failed." : `Server error (HTTP ${r.status}). Please retry.`));
+      } else {
         setBatchResult(d);
         fetchAll();
       }
@@ -361,9 +373,10 @@ export default function PhishGuardDashboard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: msgInput }),
       });
-      const d = await r.json();
-      if (!r.ok || !d.valid) setError(d.error || d.message || "Message scan failed.");
-      else {
+      const d = await parseApiJson(r);
+      if (!r.ok || !d?.valid) {
+        setError(d?.error || d?.message || (r.ok ? "Message scan failed." : `Server error (HTTP ${r.status}). Please retry.`));
+      } else {
         setScanResult(d);
         fetchAll();
       }
@@ -383,9 +396,14 @@ export default function PhishGuardDashboard({
       const fd = new FormData();
       fd.append("image", imgFile);
       const r = await fetch("/api/analyze-image", { method: "POST", body: fd });
-      const d = await r.json();
-      if (!r.ok || !d.valid) setError(d.error || d.message || "OCR scan failed.");
-      else {
+      const d = await parseApiJson(r);
+      if (!r.ok || !d?.valid) {
+        setError(
+          d?.error ||
+            d?.message ||
+            (r.ok ? "OCR scan failed." : `OCR server error (HTTP ${r.status}). Please wait a moment and try again.`)
+        );
+      } else {
         setScanResult(d);
         fetchAll();
       }
@@ -1000,8 +1018,8 @@ export default function PhishGuardDashboard({
                       <p className="text-sm text-muted-foreground">Analyzes SMS/WhatsApp/emails with TF-IDF ML + 9 rule categories, or extracts text from screenshots with RapidOCR.</p>
                     </div>
                     <div className="flex gap-1 rounded-full bg-card p-1">
-                      <button type="button" onClick={() => setMsgMode("message")} className={`rounded-full px-4 py-1.5 text-xs font-semibold ${msgMode === "message" ? "fy-primary" : "text-muted-foreground"}`}>Message Text</button>
-                      <button type="button" onClick={() => setMsgMode("image")} className={`rounded-full px-4 py-1.5 text-xs font-semibold ${msgMode === "image" ? "fy-primary" : "text-muted-foreground"}`}>Screenshot OCR</button>
+                      <button type="button" onClick={() => { setError(null); setMsgMode("message"); }} className={`rounded-full px-4 py-1.5 text-xs font-semibold ${msgMode === "message" ? "fy-primary" : "text-muted-foreground"}`}>Message Text</button>
+                      <button type="button" onClick={() => { setError(null); setMsgMode("image"); }} className={`rounded-full px-4 py-1.5 text-xs font-semibold ${msgMode === "image" ? "fy-primary" : "text-muted-foreground"}`}>Screenshot OCR</button>
                     </div>
                   </div>
 
@@ -1015,7 +1033,7 @@ export default function PhishGuardDashboard({
                       </>
                     ) : (
                       <>
-                        <input type="file" accept=".png,.jpg,.jpeg,.webp,.bmp" onChange={(e) => setImgFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" />
+                        <input type="file" accept=".png,.jpg,.jpeg,.webp,.bmp" onChange={(e) => { setError(null); setImgFile(e.target.files?.[0] ?? null); }} className="block w-full text-sm" />
                         <button type="button" onClick={runImage} disabled={loading} className="fy-primary inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-semibold">
                           <Upload className="h-4 w-4" />
                           {loading ? "Extracting OCR..." : "Analyze Screenshot"}

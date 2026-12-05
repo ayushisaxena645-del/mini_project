@@ -417,9 +417,15 @@
       const fd = new FormData();
       fd.append("image", state.selectedFile);
       const resp = await fetch("/api/analyze-image", { method: "POST", body: fd });
-      const data = await resp.json();
-      if (!resp.ok || !data.valid) {
-        return showError(data.error || data.message || "Image OCR analysis failed.");
+      const rawText = await resp.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch (_parseErr) {
+        data = null;
+      }
+      if (!resp.ok || !data || !data.valid) {
+        return showError((data && (data.error || data.message)) || `OCR server error (HTTP ${resp.status}). Please retry.`);
       }
       renderEvidence(data);
       refreshDashboard();

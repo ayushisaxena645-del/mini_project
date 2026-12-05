@@ -479,7 +479,7 @@ def _train_model(save_path: str = _MODEL_PATH) -> object:
         max_features="sqrt",
         class_weight="balanced",
         random_state=42,
-        n_jobs=-1,
+        n_jobs=1,
     )
     model = CalibratedClassifierCV(base_rf, cv=3, method="sigmoid")
     model.fit(X_train, y_train)

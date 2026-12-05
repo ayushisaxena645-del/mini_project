@@ -12,6 +12,14 @@ Integrates:
 """
 
 import os
+
+# Cap numerical/OpenCV/ONNX thread pools before importing ML or image modules
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+os.environ.setdefault("OPENCV_NUM_THREADS", "1")
+
 import time
 import uuid
 from datetime import datetime, timezone
@@ -247,6 +255,13 @@ def api_analyze_image():
     try:
         uploaded.save(temp_path)
         result = analyze_screenshot(temp_path, original_filename=safe_name)
+    except Exception as exc:
+        return jsonify({
+            "valid": False,
+            "ocr_available": True,
+            "error_code": "OCR_INTERNAL_ERROR",
+            "error": f"Image OCR processing failed: {str(exc)}",
+        }), 500
     finally:
         # Always remove temporary uploaded files after analysis
         if os.path.exists(temp_path):

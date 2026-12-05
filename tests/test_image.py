@@ -121,3 +121,23 @@ def test_analyze_screenshot_with_mocked_ocr(tmp_path):
     assert res["risk_score"] >= 70
     assert "http://paypal.com.security-check.xyz/login" in res["extracted_urls"]
     assert "Visual logo detection" in res["limitations"]
+
+
+def test_preprocess_for_ocr_downscales_oversized_images():
+    import numpy as np
+
+    huge = np.full((2400, 3200, 3), 255, dtype=np.uint8)
+    scaled, gray, thresh = image_analysis.preprocess_for_ocr(huge, include_threshold=False)
+    assert max(scaled.shape[:2]) <= image_analysis.MAX_OCR_DIMENSION
+    assert gray is None
+    assert thresh is None
+
+
+def test_analyze_image_tiny_image_returns_empty_cleanly(tmp_path):
+    tiny_img = Image.new("RGB", (1, 1), color="white")
+    img_path = tmp_path / "tiny.png"
+    tiny_img.save(img_path, format="PNG")
+
+    res = image_analysis.analyze_image(str(img_path))
+    assert res["success"] is True
+    assert res["extracted_text"] == ""
